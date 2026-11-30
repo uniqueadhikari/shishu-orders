@@ -141,6 +141,7 @@ export async function compressImageToTarget(file: File): Promise<CompressedPhoto
       for (const pass of [
         { scale: 0.72, quality: 0.58 },
         { scale: 0.7, quality: 0.48 },
+        { scale: 0.65, quality: 0.42 },
       ]) {
         if (!blob || blob.size <= HARD_MAX_BYTES) break;
         canvas.width = Math.max(1, Math.round(canvas.width * pass.scale));
@@ -236,7 +237,7 @@ async function savePhotoToOrderPhotosCollection(
   const photoId = `ph_${orderId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const dataUrl = await blobToDataUrl(compressed.blob);
 
-  if (dataUrl.length > 355000) {
+  if (compressed.sizeBytes > 255000 || dataUrl.length > 355000) {
     throw new Error('One of your photos is still too large after compression. Please choose another photo.');
   }
 
@@ -350,7 +351,8 @@ export function filterUnreferencedCleanupPaths(
   targets: Array<{ url?: string; path?: string }>,
   remainingOrders: Array<{ id: string; photos: string[]; photoPaths: string[] }>,
   remainingInventory: Array<{ id: string; photoUrl: string; photoPath: string }>,
-  stillKeptOnSelf?: { urls: string[]; paths: string[] }
+  stillKeptOnSelf?: { urls: string[]; paths: string[] },
+  remainingFabrics: Array<{ id: string; photoUrl: string; photoPath: string }> = []
 ): string[] {
   const toDelete = new Set<string>();
 
@@ -385,6 +387,15 @@ export function filterUnreferencedCleanupPaths(
         inv.photoPath === handle
     );
     if (usedInInventory) continue;
+
+    const usedInFabric = remainingFabrics.some(
+      (fab) =>
+        (u && (fab.photoUrl === u || fab.photoPath === u)) ||
+        (p && (fab.photoPath === p || fab.photoUrl === p)) ||
+        fab.photoUrl === handle ||
+        fab.photoPath === handle
+    );
+    if (usedInFabric) continue;
 
     toDelete.add(handle);
   }
@@ -423,12 +434,13 @@ export interface CatalogPhotoChoice {
   url: string;
   path: string;
   label: string;
-  source: 'stock' | 'order';
+  source: 'stock' | 'fabric' | 'order';
 }
 
 export function buildCatalogPhotoOptions(
   inventory: Array<{ pieceName: string; color: string; photoUrl: string; photoPath: string }>,
-  orders: Array<{ orderNumber: string; productName: string; photos: string[]; photoPaths: string[] }>
+  orders: Array<{ orderNumber: string; productName: string; photos: string[]; photoPaths: string[] }>,
+  fabrics: Array<{ fabricName: string; color: string; photoUrl: string; photoPath: string }> = []
 ): CatalogPhotoChoice[] {
   const byUrl = new Map<string, CatalogPhotoChoice>();
 
@@ -440,6 +452,19 @@ export function buildCatalogPhotoOptions(
     const existing = byUrl.get(url);
     if (!existing) {
       byUrl.set(url, { url, path, label, source: 'stock' });
+    } else if (!existing.path && path) {
+      existing.path = path;
+    }
+  }
+
+  for (const fab of fabrics) {
+    const url = (fab.photoUrl ?? '').trim();
+    if (!url) continue;
+    const path = (fab.photoPath ?? '').trim() || (url.startsWith('fsphoto:') ? url : '');
+    const label = [fab.fabricName, fab.color].filter(Boolean).join(' · ') || 'Fabric';
+    const existing = byUrl.get(url);
+    if (!existing) {
+      byUrl.set(url, { url, path, label, source: 'fabric' });
     } else if (!existing.path && path) {
       existing.path = path;
     }

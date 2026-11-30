@@ -35,6 +35,7 @@ import {
   warmStorageProbe,
 } from '../services/storage';
 import type {
+  FabricItem,
   InventoryFormValues,
   InventoryItem,
   Order,
@@ -53,6 +54,7 @@ interface OrderFormProps {
   initialOrder?: Order;
   orders?: Order[];
   inventory: InventoryItem[];
+  fabrics?: FabricItem[];
   preselectedInventoryItem?: InventoryItem | null;
   settings: StoreSettings;
   user: User;
@@ -105,6 +107,7 @@ export function OrderForm({
   initialOrder,
   orders = [],
   inventory,
+  fabrics = [],
   preselectedInventoryItem,
   settings,
   user,
@@ -220,6 +223,15 @@ export function OrderForm({
       blobSet.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (!quickStockOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !quickStockBusy) setQuickStockOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickStockOpen, quickStockBusy]);
 
   // Build deduplicated returning customer index from order history
   const customerProfiles = useMemo(() => {
@@ -477,8 +489,8 @@ export function OrderForm({
   }
 
   const catalogPhotos = useMemo(
-    () => buildCatalogPhotoOptions(allInventory, orders),
-    [allInventory, orders]
+    () => buildCatalogPhotoOptions(allInventory, orders, fabrics),
+    [allInventory, orders, fabrics]
   );
 
   function attachStockPhotoIfSpace(stockItem: InventoryItem) {
@@ -855,7 +867,8 @@ export function OrderForm({
           user,
           setSaveStage,
           orders,
-          allInventory
+          allInventory,
+          fabrics
         );
         onSuccess(initialOrder);
       }
@@ -885,7 +898,7 @@ export function OrderForm({
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="max-w-3xl mx-auto space-y-5 pb-24 sm:pb-6">
+      <form onSubmit={handleSubmit} className="max-w-3xl mx-auto space-y-5 pb-28 sm:pb-6">
         {/* Header */}
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -951,6 +964,7 @@ export function OrderForm({
               <input
                 id="customerName"
                 type="text"
+                maxLength={120}
                 autoFocus={mode === 'create' && !seedItem}
                 value={customerName}
                 onChange={(e) => {
@@ -970,6 +984,7 @@ export function OrderForm({
               <input
                 id="phone"
                 type="tel"
+                maxLength={30}
                 inputMode="tel"
                 value={phone}
                 onChange={(e) => {
@@ -989,6 +1004,7 @@ export function OrderForm({
               <input
                 id="socialContact"
                 type="text"
+                maxLength={120}
                 value={socialContact}
                 onChange={(e) => {
                   setSocialContact(e.target.value);
@@ -1328,6 +1344,7 @@ export function OrderForm({
                       </label>
                       <input
                         type="text"
+                        maxLength={160}
                         value={row.productName}
                         onChange={(e) =>
                           handleUpdateRow(row.rowId, { productName: e.target.value })
@@ -1343,6 +1360,7 @@ export function OrderForm({
                       </label>
                       <input
                         type="text"
+                        maxLength={60}
                         value={row.size}
                         onChange={(e) => handleUpdateRow(row.rowId, { size: e.target.value })}
                         placeholder="e.g. M"
@@ -1356,6 +1374,7 @@ export function OrderForm({
                       </label>
                       <input
                         type="text"
+                        maxLength={60}
                         value={row.color}
                         onChange={(e) => handleUpdateRow(row.rowId, { color: e.target.value })}
                         placeholder="e.g. Ivory"
@@ -1369,6 +1388,7 @@ export function OrderForm({
                       </label>
                       <input
                         type="text"
+                        maxLength={60}
                         value={row.unitPrice}
                         onChange={(e) =>
                           handleUpdateRow(row.rowId, { unitPrice: e.target.value })
@@ -1430,6 +1450,7 @@ export function OrderForm({
             <textarea
               id="notes"
               rows={2}
+              maxLength={1000}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Delivery address, custom notes, measurements..."
@@ -1475,6 +1496,7 @@ export function OrderForm({
               <input
                 id="totalAmount"
                 type="text"
+                maxLength={60}
                 value={totalAmount}
                 onChange={(e) => {
                   autoFilledPriceRef.current = false;
@@ -1492,6 +1514,7 @@ export function OrderForm({
               <input
                 id="paidAmount"
                 type="text"
+                maxLength={60}
                 value={paidAmount}
                 onChange={(e) => setPaidAmount(e.target.value)}
                 placeholder="e.g. 1000"
@@ -1506,6 +1529,7 @@ export function OrderForm({
               <input
                 id="remainingAmount"
                 type="text"
+                maxLength={60}
                 value={remainingAmount}
                 onChange={(e) => setRemainingAmount(e.target.value)}
                 placeholder="e.g. 1500"
@@ -1564,7 +1588,7 @@ export function OrderForm({
         </div>
 
         {/* Mobile Sticky Save CTA */}
-        <div className="sm:hidden fixed bottom-16 left-0 right-0 z-20 px-4 py-3 bg-white/95 backdrop-blur-md border-t border-[#E6E2D8] flex items-center gap-3">
+        <div className="sm:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] left-0 right-0 z-20 px-4 py-3 bg-white/95 backdrop-blur-md border-t border-[#E6E2D8] flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] text-[#8C877E]">Total · Paid</p>
             <p className="text-xs font-semibold font-mono tabular-nums text-[#121211] truncate">
@@ -1634,6 +1658,7 @@ export function OrderForm({
               <input
                 id="qsPiece"
                 type="text"
+                maxLength={160}
                 required
                 autoFocus
                 value={quickStockValues.pieceName}
@@ -1653,6 +1678,7 @@ export function OrderForm({
                 <input
                   id="qsColor"
                   type="text"
+                  maxLength={60}
                   value={quickStockValues.color}
                   onChange={(e) => setQuickStockValues((v) => ({ ...v, color: e.target.value }))}
                   placeholder="e.g. Ivory"
@@ -1666,6 +1692,7 @@ export function OrderForm({
                 <input
                   id="qsSize"
                   type="text"
+                  maxLength={60}
                   value={quickStockValues.size}
                   onChange={(e) => setQuickStockValues((v) => ({ ...v, size: e.target.value }))}
                   placeholder="e.g. Free Size"
@@ -1698,6 +1725,7 @@ export function OrderForm({
                 <input
                   id="qsPrice"
                   type="text"
+                  maxLength={60}
                   value={quickStockValues.unitPrice}
                   onChange={(e) =>
                     setQuickStockValues((v) => ({ ...v, unitPrice: e.target.value }))

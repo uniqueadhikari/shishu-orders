@@ -1,6 +1,6 @@
 import { getOrderLineItems } from '../services/orders';
-import type { InventoryItem, Order } from '../types/order';
-import { formatDateTime } from './date';
+import type { CashFlowEntry, FabricItem, InventoryItem, Order } from '../types/order';
+import { formatDateTime, toLocalDateKey } from './date';
 
 function escapeCsvCell(value: string | number): string {
   const str = String(value ?? '');
@@ -75,7 +75,7 @@ export function downloadOrdersCsv(orders: Order[], filenamePrefix = 'shishu-clo-
   const csvContent = buildOrdersCsv(orders);
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateKey();
   const link = document.createElement('a');
   link.href = url;
   link.setAttribute('download', `${filenamePrefix}-${today}.csv`);
@@ -116,7 +116,7 @@ export function downloadInventoryCsv(items: InventoryItem[], filenamePrefix = 's
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateKey();
   const link = document.createElement('a');
   link.href = url;
   link.setAttribute('download', `${filenamePrefix}-${today}.csv`);
@@ -124,4 +124,120 @@ export function downloadInventoryCsv(items: InventoryItem[], filenamePrefix = 's
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export function downloadFabricsCsv(
+  fabrics: FabricItem[],
+  filenamePrefix = 'shishu-clo-fabrics'
+): void {
+  const headers = [
+    'Fabric Name',
+    'Type',
+    'Color',
+    'Length',
+    'Unit',
+    'Low Stock Alert',
+    'Cost Per Unit',
+    'Supplier',
+    'Notes',
+    'Updated',
+  ];
+
+  const rows = fabrics.map((fab) => [
+    fab.fabricName,
+    fab.fabricType,
+    fab.color,
+    fab.meters,
+    fab.unit,
+    fab.lowStockThreshold,
+    fab.costPerUnit,
+    fab.supplier,
+    fab.notes,
+    formatDateTime(fab.updatedAt),
+  ]);
+
+  const csvContent =
+    '\uFEFF' +
+    [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join(
+      '\r\n'
+    );
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const today = toLocalDateKey();
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `${filenamePrefix}-${today}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export interface CashFlowCsvRow {
+  date: string;
+  source: string;
+  type: 'Earning' | 'Expense';
+  category: string;
+  title: string;
+  paymentMethod: string;
+  amount: number;
+  notes: string;
+}
+
+export function downloadCashFlowCsv(
+  entries: CashFlowCsvRow[],
+  filenamePrefix = 'shishu-clo-cashflow'
+): void {
+  const headers = [
+    'Date',
+    'Type',
+    'Source',
+    'Category',
+    'Title',
+    'Payment Method',
+    'Amount',
+    'Notes',
+  ];
+
+  const rows = entries.map((entry) => [
+    entry.date,
+    entry.type,
+    entry.source,
+    entry.category,
+    entry.title,
+    entry.paymentMethod,
+    entry.amount,
+    entry.notes,
+  ]);
+
+  const csvContent =
+    '\uFEFF' +
+    [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join(
+      '\r\n'
+    );
+
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const today = toLocalDateKey();
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `${filenamePrefix}-${today}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function cashFlowEntryToCsvRow(entry: CashFlowEntry): CashFlowCsvRow {
+  return {
+    date: entry.entryDate,
+    source: 'Manual',
+    type: entry.type === 'earning' ? 'Earning' : 'Expense',
+    category: entry.category,
+    title: entry.title,
+    paymentMethod: entry.paymentMethod,
+    amount: entry.amount,
+    notes: entry.notes,
+  };
 }

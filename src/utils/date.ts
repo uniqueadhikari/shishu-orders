@@ -72,11 +72,19 @@ export function getDateRangeBounds(
       return { start, end };
     }
     case 'custom': {
-      const start = customStart ? startOfDay(new Date(`${customStart}T00:00:00`)) : null;
-      const end = customEnd ? endOfDay(new Date(`${customEnd}T00:00:00`)) : null;
+      const parsedStart = customStart ? startOfDay(new Date(`${customStart}T00:00:00`)) : null;
+      const parsedEnd = customEnd ? endOfDay(new Date(`${customEnd}T00:00:00`)) : null;
+      const validStart = parsedStart && !Number.isNaN(parsedStart.getTime()) ? parsedStart : null;
+      const validEnd = parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? parsedEnd : null;
+      if (validStart && validEnd && validStart > validEnd) {
+        return {
+          start: startOfDay(validEnd),
+          end: endOfDay(validStart),
+        };
+      }
       return {
-        start: start && !Number.isNaN(start.getTime()) ? start : null,
-        end: end && !Number.isNaN(end.getTime()) ? end : null,
+        start: validStart,
+        end: validEnd,
       };
     }
     default:
@@ -93,3 +101,37 @@ export const DATE_PRESET_LABELS: Record<DateRangePreset, string> = {
   last_month: 'Last month',
   custom: 'Custom range',
 };
+
+export function toLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatDateKeyLabel(key: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  const now = new Date();
+  const todayKey = toLocalDateKey(now);
+  if (key === todayKey) return 'Today';
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (key === toLocalDateKey(yest)) return 'Yesterday';
+  const parsed = new Date(`${key}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return key;
+  return formatShortDate(parsed);
+}
+
+export function isDateKeyInRange(
+  key: string,
+  start: Date | null,
+  end: Date | null
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+  if (!start && !end) return true;
+  const startKey = start ? toLocalDateKey(start) : null;
+  const endKey = end ? toLocalDateKey(end) : null;
+  if (startKey && key < startKey) return false;
+  if (endKey && key > endKey) return false;
+  return true;
+}

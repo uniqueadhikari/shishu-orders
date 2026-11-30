@@ -18,7 +18,7 @@ export interface CatalogPhotoOption {
   url: string;
   path: string;
   label: string;
-  source: 'stock' | 'order';
+  source: 'stock' | 'fabric' | 'order';
 }
 
 interface PhotoUploaderProps {
@@ -202,7 +202,7 @@ export function PhotoUploader({
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                   />
                   <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/65 text-white text-[9px] font-medium uppercase tracking-wider">
-                    {cp.source === 'stock' ? 'Stock' : 'Order'}
+                    {cp.source === 'stock' ? 'Stock' : cp.source === 'fabric' ? 'Fabric' : 'Order'}
                   </span>
                 </div>
                 <p className="px-1.5 py-1 text-[10px] font-medium text-[#121211] truncate">

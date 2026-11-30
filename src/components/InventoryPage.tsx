@@ -27,6 +27,7 @@ import {
 import { type NewPhotoInput, getOrderLineItems } from '../services/orders';
 import { buildCatalogPhotoOptions, compressImageToTarget } from '../services/storage';
 import type {
+  FabricItem,
   InventoryFormValues,
   InventoryItem,
   Order,
@@ -35,14 +36,17 @@ import type {
 import { downloadInventoryCsv } from '../utils/csv';
 import { formatShortDate } from '../utils/date';
 import { formatAmountDisplay } from '../utils/payment';
+import { FabricsTab } from './FabricsTab';
 import { OrderPhoto } from './OrderPhoto';
 import { type CatalogPhotoOption, type PhotoItem, PhotoUploader } from './PhotoUploader';
 import { StatusBadge } from './StatusBadge';
 
 interface InventoryPageProps {
   items: InventoryItem[];
+  fabrics: FabricItem[];
   orders: Order[];
   loading: boolean;
+  fabricsLoading: boolean;
   settings: StoreSettings;
   user: User;
   onCreateOrderFromStock: (item: InventoryItem) => void;
@@ -51,17 +55,21 @@ interface InventoryPageProps {
 }
 
 type StockFilter = 'ALL' | 'ok' | 'low' | 'out';
+type InventoryTab = 'pieces' | 'fabrics';
 
 export function InventoryPage({
   items,
+  fabrics,
   orders,
   loading,
+  fabricsLoading,
   settings,
   user,
   onCreateOrderFromStock,
   onSelectOrder,
   onNotify,
 }: InventoryPageProps) {
+  const [activeTab, setActiveTab] = useState<InventoryTab>('pieces');
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('ALL');
   const [colorFilter, setColorFilter] = useState<string>('ALL');
@@ -106,6 +114,23 @@ export function InventoryPage({
       blobs.clear();
     };
   }, []);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget && !deleting) {
+        setDeleteTarget(null);
+      } else if (modalOpen && !modalSubmitting) {
+        setModalOpen(false);
+      } else if (inspectItemId) {
+        setInspectItemId(null);
+      }
+    }
+    if (modalOpen || inspectItemId || deleteTarget) {
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+  }, [modalOpen, modalSubmitting, inspectItemId, deleteTarget, deleting]);
 
   // Map linked orders (pending + sold + per-piece qty) across single and multi-piece orders
   const ordersByItem = useMemo(() => {
@@ -203,8 +228,8 @@ export function InventoryPage({
   }, [items, search, stockFilter, colorFilter]);
 
   const catalogPhotos = useMemo(
-    () => buildCatalogPhotoOptions(items, orders),
-    [items, orders]
+    () => buildCatalogPhotoOptions(items, orders, fabrics),
+    [items, orders, fabrics]
   );
 
   function openAddModal(preset?: Partial<InventoryFormValues>) {
@@ -382,7 +407,8 @@ export function InventoryPage({
           removedPhotoPath,
           user,
           orders,
-          items
+          items,
+          fabrics
         );
         onNotify?.(`Updated ${formValues.pieceName.trim()}`);
         setModalOpen(false);
@@ -464,7 +490,7 @@ export function InventoryPage({
     setPageError(null);
     try {
       const name = deleteTarget.pieceName;
-      await deleteInventoryItem(deleteTarget, orders, items);
+      await deleteInventoryItem(deleteTarget, orders, items, fabrics);
       setDeleteTarget(null);
       onNotify?.(`Removed ${name} from inventory`);
     } catch (err) {
@@ -497,41 +523,97 @@ export function InventoryPage({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {/* Header + Segmented Pieces/Fabrics Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#8C877E] tabular-nums">
-            {summary.totalSkus} pieces · {summary.totalUnits} units available
+            {summary.totalSkus} pieces · {summary.totalUnits} units · {fabrics.length} fabrics
           </p>
           <h1 className="mt-1 text-3xl sm:text-4xl font-display font-semibold tracking-tight text-[#121211]">
             Inventory Manager
           </h1>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="inline-flex p-1 rounded-xl bg-white border border-[#E6E2D8] self-start sm:self-auto">
           <button
             type="button"
-            disabled={items.length === 0}
-            onClick={() => {
-              downloadInventoryCsv(filteredItems);
-              onNotify?.(`Exported ${filteredItems.length} stock items to CSV`);
-            }}
-            className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-white hover:bg-[#F7F5F0] disabled:opacity-50 text-xs sm:text-sm font-medium text-[#121211] inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+            onClick={() => setActiveTab('pieces')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeTab === 'pieces'
+                ? 'bg-[#121211] text-[#F7F5F0]'
+                : 'text-[#5C5852] hover:text-[#121211]'
+            }`}
           >
-            <Download className="w-4 h-4" />
-            <span>Export CSV</span>
+            <span>Pieces Stock</span>
+            <span
+              className={`font-mono text-[11px] tabular-nums ${
+                activeTab === 'pieces' ? 'text-stone-300' : 'text-[#8C877E]'
+              }`}
+            >
+              {items.length}
+            </span>
           </button>
-
           <button
             type="button"
-            onClick={() => openAddModal()}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#121211] text-[#F7F5F0] hover:bg-[#272624] text-xs sm:text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+            onClick={() => setActiveTab('fabrics')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+              activeTab === 'fabrics'
+                ? 'bg-[#121211] text-[#F7F5F0]'
+                : 'text-[#5C5852] hover:text-[#121211]'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Piece</span>
+            <span>Fabrics Stock</span>
+            <span
+              className={`font-mono text-[11px] tabular-nums ${
+                activeTab === 'fabrics' ? 'text-stone-300' : 'text-[#8C877E]'
+              }`}
+            >
+              {fabrics.length}
+            </span>
           </button>
         </div>
       </div>
+
+      {activeTab === 'fabrics' ? (
+        <FabricsTab
+          fabrics={fabrics}
+          inventory={items}
+          orders={orders}
+          loading={fabricsLoading}
+          settings={settings}
+          user={user}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p className="text-xs text-[#5C5852] tabular-nums">
+              {summary.totalSkus} catalog pieces · {summary.totalUnits} units ready for orders
+            </p>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                disabled={items.length === 0}
+                onClick={() => {
+                  downloadInventoryCsv(filteredItems);
+                  onNotify?.(`Exported ${filteredItems.length} stock items to CSV`);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-white hover:bg-[#F7F5F0] disabled:opacity-50 text-xs sm:text-sm font-medium text-[#121211] inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Export CSV</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openAddModal()}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#121211] text-[#F7F5F0] hover:bg-[#272624] text-xs sm:text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Piece</span>
+              </button>
+            </div>
+          </div>
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -1191,6 +1273,7 @@ export function InventoryPage({
               <input
                 id="invPieceName"
                 type="text"
+                maxLength={160}
                 autoFocus
                 required
                 value={formValues.pieceName}
@@ -1208,6 +1291,7 @@ export function InventoryPage({
                 <input
                   id="invColor"
                   type="text"
+                  maxLength={60}
                   value={formValues.color}
                   onChange={(e) => setFormValues((v) => ({ ...v, color: e.target.value }))}
                   placeholder="e.g. Ivory, Sage Green"
@@ -1222,6 +1306,7 @@ export function InventoryPage({
                 <input
                   id="invSize"
                   type="text"
+                  maxLength={60}
                   value={formValues.size}
                   onChange={(e) => setFormValues((v) => ({ ...v, size: e.target.value }))}
                   placeholder="e.g. Free Size, M, S"
@@ -1270,6 +1355,7 @@ export function InventoryPage({
                 <input
                   id="invPrice"
                   type="text"
+                  maxLength={60}
                   value={formValues.unitPrice}
                   onChange={(e) => setFormValues((v) => ({ ...v, unitPrice: e.target.value }))}
                   placeholder="e.g. 2500"
@@ -1294,6 +1380,7 @@ export function InventoryPage({
               <textarea
                 id="invNotes"
                 rows={2}
+                maxLength={500}
                 value={formValues.notes}
                 onChange={(e) => setFormValues((v) => ({ ...v, notes: e.target.value }))}
                 placeholder="Fabric details, supplier batch, rack location..."
@@ -1377,6 +1464,8 @@ export function InventoryPage({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

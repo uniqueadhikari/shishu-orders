@@ -1,8 +1,17 @@
-import { Download, Package } from 'lucide-react';
+import { Download, Layers, Package } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { computeCashFlowSummary } from '../services/cashflow';
+import { getFabricStockState, roundFabricMeters } from '../services/fabrics';
 import { getStockState } from '../services/inventory';
 import { getOrderLineItems } from '../services/orders';
-import type { DateRangePreset, InventoryItem, Order, StoreSettings } from '../types/order';
+import type {
+  CashFlowEntry,
+  DateRangePreset,
+  FabricItem,
+  InventoryItem,
+  Order,
+  StoreSettings,
+} from '../types/order';
 import { downloadOrdersCsv } from '../utils/csv';
 import { DATE_PRESET_LABELS, getDateRangeBounds } from '../utils/date';
 import {
@@ -15,6 +24,8 @@ import {
 interface ReportsPageProps {
   orders: Order[];
   inventory: InventoryItem[];
+  fabrics?: FabricItem[];
+  cashFlowEntries?: CashFlowEntry[];
   settings: StoreSettings;
   onNotify?: (text: string) => void;
 }
@@ -29,7 +40,14 @@ const REPORT_PRESETS: DateRangePreset[] = [
   'all',
 ];
 
-export function ReportsPage({ orders, inventory, settings, onNotify }: ReportsPageProps) {
+export function ReportsPage({
+  orders,
+  inventory,
+  fabrics = [],
+  cashFlowEntries = [],
+  settings,
+  onNotify,
+}: ReportsPageProps) {
   const [datePreset, setDatePreset] = useState<DateRangePreset>('this_month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -209,6 +227,25 @@ export function ReportsPage({ orders, inventory, settings, onNotify }: ReportsPa
     };
   }, [inventory, scopedOrders]);
 
+  const fabricAndCashReport = useMemo(() => {
+    const { start, end } = getDateRangeBounds(datePreset, customStart, customEnd);
+    const cf = computeCashFlowSummary(orders, cashFlowEntries, start, end);
+    let totalMeters = 0;
+    let totalYards = 0;
+    let lowOrOutFabrics = 0;
+    for (const fab of fabrics) {
+      if (fab.unit === 'yards') totalYards += fab.meters;
+      else totalMeters += fab.meters;
+      if (getFabricStockState(fab) !== 'ok') lowOrOutFabrics += 1;
+    }
+    return {
+      cf,
+      totalMeters: roundFabricMeters(totalMeters),
+      totalYards: roundFabricMeters(totalYards),
+      lowOrOutFabrics,
+    };
+  }, [orders, cashFlowEntries, fabrics, datePreset, customStart, customEnd]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -349,7 +386,8 @@ export function ReportsPage({ orders, inventory, settings, onNotify }: ReportsPa
                   const slotWidth = totalWidth / dailyTrend.length;
                   const barWidth = Math.min(28, slotWidth * 0.56);
                   const x = idx * slotWidth + (slotWidth - barWidth) / 2;
-                  const barHeight = Math.max(6, Math.round((d.sales / maxDailySales) * 104));
+                  const barHeight =
+                    d.sales > 0 ? Math.max(6, Math.round((d.sales / maxDailySales) * 104)) : 0;
                   const y = 120 - barHeight;
                   const isHighlighted = activeDay?.key === d.key;
 
@@ -498,6 +536,54 @@ export function ReportsPage({ orders, inventory, settings, onNotify }: ReportsPa
               }`}
             >
               {inventoryReport.lowOrOutCount}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Fabrics & Net Cash Flow Summary */}
+      <section className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[#5C5852]" />
+            <h2 className="text-base font-semibold text-[#121211]">
+              Fabrics Stock &amp; Net Cash Flow
+            </h2>
+          </div>
+          <span className="text-xs text-[#8C877E] tabular-nums">
+            {fabrics.length} fabrics tracked
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-[#ECE9E2] bg-[#FAF9F5] p-3.5">
+            <p className="text-xs font-medium text-[#5C5852]">Fabric Available</p>
+            <p className="mt-1.5 text-lg sm:text-xl font-semibold font-mono tabular-nums text-[#121211] truncate">
+              {fabricAndCashReport.totalMeters} m
+              {fabricAndCashReport.totalYards > 0 ? ` + ${fabricAndCashReport.totalYards} yd` : ''}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#ECE9E2] bg-[#FAF9F5] p-3.5">
+            <p className="text-xs font-medium text-[#5C5852]">Range Earnings</p>
+            <p className="mt-1.5 text-lg sm:text-xl font-semibold font-mono tabular-nums text-emerald-900 truncate">
+              {formatCurrency(fabricAndCashReport.cf.totalEarnings, settings.currency)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#ECE9E2] bg-[#FAF9F5] p-3.5">
+            <p className="text-xs font-medium text-[#5C5852]">Range Expenses</p>
+            <p className="mt-1.5 text-lg sm:text-xl font-semibold font-mono tabular-nums text-rose-800 truncate">
+              {formatCurrency(fabricAndCashReport.cf.totalExpenses, settings.currency)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#ECE9E2] bg-[#FAF9F5] p-3.5">
+            <p className="text-xs font-medium text-[#5C5852]">Net Cash Flow</p>
+            <p
+              className={`mt-1.5 text-lg sm:text-xl font-semibold font-mono tabular-nums truncate ${
+                fabricAndCashReport.cf.netCashFlow >= 0 ? 'text-emerald-900' : 'text-rose-800'
+              }`}
+            >
+              {fabricAndCashReport.cf.netCashFlow < 0 ? '-' : ''}
+              {formatCurrency(Math.abs(fabricAndCashReport.cf.netCashFlow), settings.currency)}
             </p>
           </div>
         </div>

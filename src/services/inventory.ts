@@ -14,7 +14,7 @@ import {
 } from 'firebase/firestore';
 import { OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
-import type { InventoryFormValues, InventoryItem, Order, StoreSettings } from '../types/order';
+import type { FabricItem, InventoryFormValues, InventoryItem, Order, StoreSettings } from '../types/order';
 import { buildTeamEmails, type NewPhotoInput } from './orders';
 import {
   compressImageToTarget,
@@ -206,7 +206,8 @@ export async function updateInventoryItem(
   removedPhotoPath: string,
   user: User,
   allOrders: Order[] = [],
-  allInventory: InventoryItem[] = []
+  allInventory: InventoryItem[] = [],
+  allFabrics: FabricItem[] = []
 ): Promise<void> {
   const validationError = validateInventoryForm(values);
   if (validationError) {
@@ -272,7 +273,8 @@ export async function updateInventoryItem(
       ],
       allOrders,
       remainingInv,
-      { urls: finalPhotoUrl ? [finalPhotoUrl] : [], paths: finalPhotoPath ? [finalPhotoPath] : [] }
+      { urls: finalPhotoUrl ? [finalPhotoUrl] : [], paths: finalPhotoPath ? [finalPhotoPath] : [] },
+      allFabrics
     );
     if (cleanupTargets.length > 0) {
       void deleteStoragePaths(cleanupTargets);
@@ -296,7 +298,8 @@ export async function adjustInventoryQuantity(itemId: string, nextQuantity: numb
 export async function deleteInventoryItem(
   item: InventoryItem,
   allOrders: Order[] = [],
-  allInventory: InventoryItem[] = []
+  allInventory: InventoryItem[] = [],
+  allFabrics: FabricItem[] = []
 ): Promise<void> {
   const itemRef = doc(db, 'inventory', item.id);
   try {
@@ -308,7 +311,9 @@ export async function deleteInventoryItem(
   const cleanupTargets = filterUnreferencedCleanupPaths(
     [{ url: item.photoUrl, path: item.photoPath }],
     allOrders,
-    remainingInv
+    remainingInv,
+    undefined,
+    allFabrics
   );
   if (cleanupTargets.length > 0) {
     await deleteStoragePaths(cleanupTargets);

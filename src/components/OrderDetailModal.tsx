@@ -12,7 +12,7 @@ import {
   Printer,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getUserFriendlyError } from '../firebase/errors';
 import {
   deleteOrder,
@@ -20,7 +20,7 @@ import {
   markOrderPaidAndComplete,
   updateOrderStatus,
 } from '../services/orders';
-import type { InventoryItem, Order, OrderStatus, StoreSettings } from '../types/order';
+import type { FabricItem, InventoryItem, Order, OrderStatus, StoreSettings } from '../types/order';
 import { formatDateTime } from '../utils/date';
 import {
   PAYMENT_TYPE_LABELS,
@@ -36,6 +36,7 @@ interface OrderDetailModalProps {
   order: Order;
   orders: Order[];
   inventory: InventoryItem[];
+  fabrics?: FabricItem[];
   settings: StoreSettings;
   onClose: () => void;
   onEdit: (order: Order) => void;
@@ -57,6 +58,7 @@ export function OrderDetailModal({
   order,
   orders,
   inventory,
+  fabrics = [],
   settings,
   onClose,
   onEdit,
@@ -72,6 +74,15 @@ export function OrderDetailModal({
   const [copiedDm, setCopiedDm] = useState(false);
   const [copiedOrderNum, setCopiedOrderNum] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !deleting) setConfirmDelete(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDelete, deleting]);
 
   const currentStepIdx = PIPELINE_STEPS.indexOf(order.status);
   const lineItems = useMemo(() => getOrderLineItems(order), [order]);
@@ -170,7 +181,7 @@ export function OrderDetailModal({
     setDeleting(true);
     try {
       const orderNum = order.orderNumber;
-      const result = await deleteOrder(order, orders, inventory);
+      const result = await deleteOrder(order, orders, inventory, fabrics);
       onDeleted(result.stockRestored, orderNum);
     } catch (err) {
       setError(getUserFriendlyError(err, 'Could not delete this order.'));

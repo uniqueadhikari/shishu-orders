@@ -1,5 +1,6 @@
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CashFlowEntryModal, CashFlowPage } from './components/CashFlowPage';
 import { DashboardPage } from './components/DashboardPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InventoryPage } from './components/InventoryPage';
@@ -8,16 +9,19 @@ import { OrderDetailModal } from './components/OrderDetailModal';
 import { OrderForm } from './components/OrderForm';
 import { OrdersPage } from './components/OrdersPage';
 import { PrivateAccessGate } from './components/PrivateAccessGate';
-import { ReportsPage } from './components/ReportsPage';
 import { SettingsPage } from './components/SettingsPage';
 import { ToastContainer, type ToastMessage } from './components/Toast';
 import { OWNER_EMAIL, auth } from './firebase/config';
 import { getUserFriendlyError } from './firebase/errors';
+import { subscribeToCashFlow } from './services/cashflow';
+import { getFabricStockState, subscribeToFabrics } from './services/fabrics';
 import { getStockState, subscribeToInventory } from './services/inventory';
 import { subscribeToOrders } from './services/orders';
 import { subscribeToSettings } from './services/settings';
 import type {
   AppView,
+  CashFlowEntry,
+  FabricItem,
   InventoryItem,
   Order,
   OrderStatus,
@@ -37,6 +41,10 @@ function AppShell() {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [fabrics, setFabrics] = useState<FabricItem[]>([]);
+  const [fabricsLoading, setFabricsLoading] = useState(true);
+  const [cashFlowEntries, setCashFlowEntries] = useState<CashFlowEntry[]>([]);
+  const [cashFlowLoading, setCashFlowLoading] = useState(true);
   const [dataError, setDataError] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
@@ -44,6 +52,7 @@ function AppShell() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [preselectedStockItem, setPreselectedStockItem] = useState<InventoryItem | null>(null);
+  const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const addToast = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
@@ -69,6 +78,10 @@ function AppShell() {
         setOrdersLoading(false);
         setInventory([]);
         setInventoryLoading(false);
+        setFabrics([]);
+        setFabricsLoading(false);
+        setCashFlowEntries([]);
+        setCashFlowLoading(false);
         setSettingsLoaded(false);
       }
     });
@@ -151,9 +164,47 @@ function AppShell() {
       }
     );
 
+    setFabricsLoading(true);
+    const unsubFabrics = subscribeToFabrics(
+      email,
+      (nextFabrics) => {
+        setFabrics(nextFabrics);
+        setFabricsLoading(false);
+      },
+      (err) => {
+        setFabricsLoading(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+          setAccessDenied(true);
+        } else {
+          setDataError(getUserFriendlyError(err, 'Could not load fabrics.'));
+        }
+      }
+    );
+
+    setCashFlowLoading(true);
+    const unsubCashFlow = subscribeToCashFlow(
+      email,
+      (nextEntries) => {
+        setCashFlowEntries(nextEntries);
+        setCashFlowLoading(false);
+      },
+      (err) => {
+        setCashFlowLoading(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+          setAccessDenied(true);
+        } else {
+          setDataError(getUserFriendlyError(err, 'Could not load cash flow.'));
+        }
+      }
+    );
+
     return () => {
       unsubOrders();
       unsubInventory();
+      unsubFabrics();
+      unsubCashFlow();
     };
   }, [authReady, user, settingsLoaded, accessDenied]);
 
@@ -172,8 +223,10 @@ function AppShell() {
   );
 
   const lowStockCount = useMemo(
-    () => inventory.filter((item) => getStockState(item) !== 'ok').length,
-    [inventory]
+    () =>
+      inventory.filter((item) => getStockState(item) !== 'ok').length +
+      fabrics.filter((fab) => getFabricStockState(fab) !== 'ok').length,
+    [inventory, fabrics]
   );
 
   async function handleSignOut() {
@@ -181,6 +234,7 @@ function AppShell() {
     setSelectedOrderId(null);
     setEditingOrder(null);
     setPreselectedStockItem(null);
+    setQuickExpenseOpen(false);
     setOrdersInitialStatus('ALL');
     setActiveView('dashboard');
   }
@@ -250,6 +304,7 @@ function AppShell() {
           initialOrder={editingOrder}
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
           settings={settings}
           user={user}
           onCancel={() => setEditingOrder(null)}
@@ -264,6 +319,7 @@ function AppShell() {
           order={selectedOrder}
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
           settings={settings}
           onClose={() => setSelectedOrderId(null)}
           onEdit={(order) => setEditingOrder(order)}
@@ -283,6 +339,7 @@ function AppShell() {
           mode="create"
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
           preselectedInventoryItem={preselectedStockItem}
           settings={settings}
           user={user}
@@ -326,8 +383,10 @@ function AppShell() {
       ) : activeView === 'inventory' ? (
         <InventoryPage
           items={inventory}
+          fabrics={fabrics}
           orders={orders}
           loading={inventoryLoading}
+          fabricsLoading={fabricsLoading}
           settings={settings}
           user={user}
           onCreateOrderFromStock={(item) => handleOpenNewOrder(item)}
@@ -348,11 +407,20 @@ function AppShell() {
           onSelectOrder={(order) => setSelectedOrderId(order.id)}
           onNotify={(msg) => addToast(msg)}
         />
-      ) : activeView === 'reports' ? (
-        <ReportsPage
+      ) : activeView === 'cashflow' ? (
+        <CashFlowPage
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
+          cashFlowEntries={cashFlowEntries}
+          loading={cashFlowLoading || ordersLoading}
           settings={settings}
+          user={user}
+          onSelectOrder={(order) => {
+            setOrdersInitialStatus('ALL');
+            setActiveView('orders');
+            setSelectedOrderId(order.id);
+          }}
           onNotify={(msg) => addToast(msg)}
         />
       ) : activeView === 'settings' ? (
@@ -360,6 +428,8 @@ function AppShell() {
           settings={settings}
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
+          cashFlowEntries={cashFlowEntries}
           user={user}
           onSignOut={handleSignOut}
           onNotify={(msg) => addToast(msg)}
@@ -368,6 +438,8 @@ function AppShell() {
         <DashboardPage
           orders={orders}
           inventory={inventory}
+          fabrics={fabrics}
+          cashFlowEntries={cashFlowEntries}
           loading={ordersLoading}
           settings={settings}
           onNewOrder={() => handleOpenNewOrder()}
@@ -377,9 +449,21 @@ function AppShell() {
             handleNavigate('orders', statusFilter ?? 'ALL')
           }
           onOpenInventory={() => handleNavigate('inventory')}
+          onOpenCashFlow={() => handleNavigate('cashflow')}
+          onQuickLogExpense={() => setQuickExpenseOpen(true)}
           onNotify={(msg) => addToast(msg)}
         />
       )}
+
+      <CashFlowEntryModal
+        open={quickExpenseOpen}
+        initialType="expense"
+        fabrics={fabrics}
+        settings={settings}
+        user={user}
+        onClose={() => setQuickExpenseOpen(false)}
+        onNotify={(msg) => addToast(msg)}
+      />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </Layout>

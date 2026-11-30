@@ -1,11 +1,11 @@
 import {
-  BarChart3,
   ClipboardList,
   LayoutDashboard,
   LogOut,
   Package,
   Plus,
   Settings,
+  Wallet,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AppView } from '../types/order';
@@ -26,7 +26,7 @@ const NAV_ITEMS: { id: Exclude<AppView, 'new-order'>; label: string; icon: typeo
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
   { id: 'inventory', label: 'Inventory', icon: Package },
-  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'cashflow', label: 'Cash Flow', icon: Wallet },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 

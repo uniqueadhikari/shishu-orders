@@ -3,19 +3,35 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
+  Layers,
   Package,
   Plus,
   Shirt,
+  Wallet,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { getUserFriendlyError } from '../firebase/errors';
+import { computeCashFlowSummary } from '../services/cashflow';
+import {
+  adjustFabricMeters,
+  formatFabricLength,
+  getFabricStockState,
+  roundFabricMeters,
+} from '../services/fabrics';
 import { adjustInventoryQuantity, getStockState } from '../services/inventory';
 import {
   getOrderLineItems,
   markOrderPaidAndComplete,
   updateOrderStatus,
 } from '../services/orders';
-import type { InventoryItem, Order, OrderStatus, StoreSettings } from '../types/order';
+import type {
+  CashFlowEntry,
+  FabricItem,
+  InventoryItem,
+  Order,
+  OrderStatus,
+  StoreSettings,
+} from '../types/order';
 import { formatShortDate, isTodayDate } from '../utils/date';
 import { formatAmountDisplay, formatCurrency, parseAmountNumber } from '../utils/payment';
 import { OrderPhoto } from './OrderPhoto';
@@ -24,6 +40,8 @@ import { StatusBadge } from './StatusBadge';
 interface DashboardPageProps {
   orders: Order[];
   inventory: InventoryItem[];
+  fabrics?: FabricItem[];
+  cashFlowEntries?: CashFlowEntry[];
   loading: boolean;
   settings: StoreSettings;
   onNewOrder: () => void;
@@ -31,12 +49,16 @@ interface DashboardPageProps {
   onSelectOrder: (order: Order) => void;
   onViewAllOrders: (statusFilter?: OrderStatus) => void;
   onOpenInventory: () => void;
+  onOpenCashFlow?: () => void;
+  onQuickLogExpense?: () => void;
   onNotify?: (text: string) => void;
 }
 
 export function DashboardPage({
   orders,
   inventory,
+  fabrics = [],
+  cashFlowEntries = [],
   loading,
   settings,
   onNewOrder,
@@ -44,6 +66,8 @@ export function DashboardPage({
   onSelectOrder,
   onViewAllOrders,
   onOpenInventory,
+  onOpenCashFlow,
+  onQuickLogExpense,
   onNotify,
 }: DashboardPageProps) {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -123,6 +147,32 @@ export function DashboardPage({
     };
   }, [inventory]);
 
+  const fabricMetrics = useMemo(() => {
+    let totalMeters = 0;
+    let totalYards = 0;
+    const alertFabrics: FabricItem[] = [];
+    for (const fab of fabrics) {
+      if (fab.unit === 'yards') totalYards += fab.meters;
+      else totalMeters += fab.meters;
+      const state = getFabricStockState(fab);
+      if (state === 'low' || state === 'out') {
+        alertFabrics.push(fab);
+      }
+    }
+    alertFabrics.sort((a, b) => a.meters - b.meters);
+    return {
+      totalCount: fabrics.length,
+      totalMeters: roundFabricMeters(totalMeters),
+      totalYards: roundFabricMeters(totalYards),
+      alertFabrics: alertFabrics.slice(0, 4),
+    };
+  }, [fabrics]);
+
+  const todayCashFlow = useMemo(() => {
+    const today = new Date();
+    return computeCashFlowSummary(orders, cashFlowEntries, today, today);
+  }, [orders, cashFlowEntries]);
+
   const recentOrders = useMemo(() => orders.slice(0, 8), [orders]);
 
   async function handleQuickStatus(orderNumber: string, orderId: string, nextStatus: OrderStatus) {
@@ -184,6 +234,20 @@ export function DashboardPage({
       onNotify?.(`Added +1 stock for ${item.pieceName}`);
     } catch (err) {
       setStatusError(getUserFriendlyError(err, 'Could not update stock.'));
+    } finally {
+      setRestockingId(null);
+    }
+  }
+
+  async function handleQuickRestockFabric(fab: FabricItem) {
+    setStatusError(null);
+    setRestockingId(fab.id);
+    try {
+      const next = roundFabricMeters(fab.meters + 5);
+      await adjustFabricMeters(fab.id, next);
+      onNotify?.(`Added +5 ${fab.unit === 'yards' ? 'yd' : 'm'} for ${fab.fabricName}`);
+    } catch (err) {
+      setStatusError(getUserFriendlyError(err, 'Could not update fabric length.'));
     } finally {
       setRestockingId(null);
     }
@@ -365,103 +429,256 @@ export function DashboardPage({
         )}
       </section>
 
-      {/* Inventory & Stock Alerts Snapshot */}
+      {/* Today's Cash Flow Card */}
       <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#ECE9E2] flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-[#ECE9E2] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Package className="w-4 h-4 text-[#5C5852]" />
-            <h2 className="text-base font-semibold text-[#121211]">Inventory Snapshot</h2>
-            <span className="text-xs text-[#8C877E] tabular-nums">
-              · {stockMetrics.totalSkus} pieces · {stockMetrics.totalUnits} units
-            </span>
+            <Wallet className="w-4 h-4 text-[#5C5852]" />
+            <h2 className="text-base font-semibold text-[#121211]">Today&rsquo;s Cash Flow</h2>
           </div>
-          <button
-            type="button"
-            onClick={onOpenInventory}
-            className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <span>Manage stock</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onQuickLogExpense && (
+              <button
+                type="button"
+                onClick={onQuickLogExpense}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Log Expense</span>
+              </button>
+            )}
+            {onOpenCashFlow && (
+              <button
+                type="button"
+                onClick={onOpenCashFlow}
+                className="min-h-[36px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <span>Cash Flow</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {inventory.length === 0 ? (
-          <div className="px-5 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-sm text-[#5C5852]">
-              Add your pieces, colors, and quantities to track stock automatically when orders come
-              in.
+        <div className="grid grid-cols-3 divide-x divide-[#ECE9E2]">
+          <div className="p-4 sm:px-5">
+            <p className="text-[11px] font-medium text-[#5C5852]">Today&rsquo;s Earnings</p>
+            <p className="mt-1.5 text-sm sm:text-xl font-semibold font-mono tabular-nums text-emerald-900 truncate">
+              {formatCurrency(todayCashFlow.totalEarnings, settings.currency)}
             </p>
+          </div>
+          <div className="p-4 sm:px-5">
+            <p className="text-[11px] font-medium text-[#5C5852]">Today&rsquo;s Expenses</p>
+            <p className="mt-1.5 text-sm sm:text-xl font-semibold font-mono tabular-nums text-rose-800 truncate">
+              {formatCurrency(todayCashFlow.totalExpenses, settings.currency)}
+            </p>
+          </div>
+          <div className="p-4 sm:px-5">
+            <p className="text-[11px] font-medium text-[#5C5852]">Today&rsquo;s Net</p>
+            <p
+              className={`mt-1.5 text-sm sm:text-xl font-semibold font-mono tabular-nums truncate ${
+                todayCashFlow.netCashFlow >= 0 ? 'text-[#121211]' : 'text-rose-800'
+              }`}
+            >
+              {todayCashFlow.netCashFlow < 0 ? '-' : ''}
+              {formatCurrency(Math.abs(todayCashFlow.netCashFlow), settings.currency)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Pieces & Fabrics Snapshots */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Inventory & Stock Alerts Snapshot */}
+        <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#ECE9E2] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Package className="w-4 h-4 text-[#5C5852] shrink-0" />
+              <h2 className="text-base font-semibold text-[#121211] truncate">Pieces Stock</h2>
+              <span className="text-xs text-[#8C877E] tabular-nums shrink-0">
+                · {stockMetrics.totalSkus} pcs · {stockMetrics.totalUnits} units
+              </span>
+            </div>
             <button
               type="button"
               onClick={onOpenInventory}
-              className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
             >
-              Open Inventory
+              <span>Manage</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        ) : stockMetrics.alertItems.length === 0 ? (
-          <div className="px-5 py-4 text-sm text-emerald-900 flex items-center justify-between gap-3">
-            <span>All {stockMetrics.totalSkus} stock pieces are healthy and ready for orders.</span>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#ECE9E2]">
-            {stockMetrics.alertItems.map((item) => {
-              const out = item.quantity <= 0;
-              return (
-                <div
-                  key={item.id}
-                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg overflow-hidden border border-[#E6E2D8] bg-[#F7F5F0] shrink-0 flex items-center justify-center">
-                      <OrderPhoto
-                        src={item.photoUrl}
-                        alt={item.pieceName}
-                        className="w-full h-full object-cover"
-                        iconClassName="w-3.5 h-3.5 text-[#8C877E]"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#121211] truncate">
-                        {item.pieceName}
-                        {item.color ? ` · ${item.color}` : ''}
-                      </p>
-                      <p
-                        className={`text-xs inline-flex items-center gap-1 ${
-                          out ? 'text-rose-700 font-semibold' : 'text-amber-800 font-medium'
-                        }`}
-                      >
-                        <AlertTriangle className="w-3 h-3" />
-                        <span>{out ? 'Out of stock' : `Low stock · ${item.quantity} left`}</span>
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {!out && onOrderFromStock && (
+          {inventory.length === 0 ? (
+            <div className="px-5 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-[#5C5852]">
+                Add pieces, colors, and quantities to auto-sync stock with orders.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenInventory}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Open Stock
+              </button>
+            </div>
+          ) : stockMetrics.alertItems.length === 0 ? (
+            <div className="px-5 py-5 text-sm text-emerald-900">
+              All {stockMetrics.totalSkus} stock pieces are healthy and ready for orders.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#ECE9E2]">
+              {stockMetrics.alertItems.map((item) => {
+                const out = item.quantity <= 0;
+                return (
+                  <div
+                    key={item.id}
+                    className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg overflow-hidden border border-[#E6E2D8] bg-[#F7F5F0] shrink-0 flex items-center justify-center">
+                        <OrderPhoto
+                          src={item.photoUrl}
+                          alt={item.pieceName}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-3.5 h-3.5 text-[#8C877E]"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#121211] truncate">
+                          {item.pieceName}
+                          {item.color ? ` · ${item.color}` : ''}
+                        </p>
+                        <p
+                          className={`text-xs inline-flex items-center gap-1 ${
+                            out ? 'text-rose-700 font-semibold' : 'text-amber-800 font-medium'
+                          }`}
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>{out ? 'Out of stock' : `Low stock · ${item.quantity} left`}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!out && onOrderFromStock && (
+                        <button
+                          type="button"
+                          onClick={() => onOrderFromStock(item)}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-[#121211] text-[#F7F5F0] hover:bg-[#272624] text-xs font-medium cursor-pointer"
+                        >
+                          Order
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onOrderFromStock(item)}
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#121211] text-[#F7F5F0] hover:bg-[#272624] text-xs font-medium cursor-pointer"
+                        disabled={restockingId === item.id}
+                        onClick={() => handleQuickRestock(item)}
+                        className="min-h-[34px] px-3 py-1 rounded-lg border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] cursor-pointer"
                       >
-                        Order
+                        {restockingId === item.id ? 'Adding...' : '+1'}
                       </button>
-                    )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Fabrics Snapshot */}
+        <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#ECE9E2] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Layers className="w-4 h-4 text-[#5C5852] shrink-0" />
+              <h2 className="text-base font-semibold text-[#121211] truncate">Fabrics Stock</h2>
+              <span className="text-xs text-[#8C877E] tabular-nums shrink-0">
+                · {fabricMetrics.totalMeters} m
+                {fabricMetrics.totalYards > 0 ? ` + ${fabricMetrics.totalYards} yd` : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenInventory}
+              className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
+            >
+              <span>Manage</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {fabrics.length === 0 ? (
+            <div className="px-5 py-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-sm text-[#5C5852]">
+                Track cotton, bridal, and silk fabric meters with optional photos.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenInventory}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Open Fabrics
+              </button>
+            </div>
+          ) : fabricMetrics.alertFabrics.length === 0 ? (
+            <div className="px-5 py-5 text-sm text-emerald-900">
+              All {fabricMetrics.totalCount} tracked fabrics are well stocked.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#ECE9E2]">
+              {fabricMetrics.alertFabrics.map((fab) => {
+                const out = fab.meters <= 0;
+                return (
+                  <div
+                    key={fab.id}
+                    className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg overflow-hidden border border-[#E6E2D8] bg-[#F7F5F0] shrink-0 flex items-center justify-center">
+                        <OrderPhoto
+                          src={fab.photoUrl}
+                          alt={fab.fabricName}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-3.5 h-3.5 text-[#8C877E]"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#121211] truncate">
+                          {fab.fabricName}
+                          {fab.color ? ` · ${fab.color}` : ''}
+                        </p>
+                        <p
+                          className={`text-xs inline-flex items-center gap-1 ${
+                            out ? 'text-rose-700 font-semibold' : 'text-amber-800 font-medium'
+                          }`}
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>
+                            {out
+                              ? 'Out of stock'
+                              : `Low · ${formatFabricLength(fab.meters, fab.unit)} left`}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
                     <button
                       type="button"
-                      disabled={restockingId === item.id}
-                      onClick={() => handleQuickRestock(item)}
-                      className="min-h-[34px] px-3 py-1 rounded-lg border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] cursor-pointer"
+                      disabled={restockingId === fab.id}
+                      onClick={() => handleQuickRestockFabric(fab)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] shrink-0 cursor-pointer"
                     >
-                      {restockingId === item.id ? 'Adding...' : '+1 Stock'}
+                      {restockingId === fab.id
+                        ? 'Adding...'
+                        : `+5 ${fab.unit === 'yards' ? 'yd' : 'm'}`}
                     </button>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Recent Orders */}
       <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">

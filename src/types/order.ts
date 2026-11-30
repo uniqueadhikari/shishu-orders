@@ -139,10 +139,74 @@ export interface OrderFilters {
   color: string;
 }
 
+export type FabricUnit = 'meters' | 'yards';
+
+export interface FabricItem {
+  id: string;
+  fabricName: string;
+  fabricType: string;
+  color: string;
+  meters: number;
+  unit: FabricUnit;
+  lowStockThreshold: number;
+  costPerUnit: string;
+  supplier: string;
+  photoUrl: string;
+  photoPath: string;
+  notes: string;
+  createdAt: Date;
+  updatedAt: Date;
+  createdByUid: string;
+  teamEmails: string[];
+}
+
+export interface FabricFormValues {
+  fabricName: string;
+  fabricType: string;
+  color: string;
+  meters: string;
+  unit: FabricUnit;
+  lowStockThreshold: string;
+  costPerUnit: string;
+  supplier: string;
+  notes: string;
+}
+
+export type CashFlowType = 'expense' | 'earning';
+
+export type CashFlowPaymentMethod = 'Cash' | 'eSewa / QR' | 'Bank' | 'Other';
+
+export interface CashFlowEntry {
+  id: string;
+  type: CashFlowType;
+  title: string;
+  category: string;
+  amount: number;
+  entryDate: string; // YYYY-MM-DD local date
+  paymentMethod: CashFlowPaymentMethod;
+  linkedFabricId: string;
+  notes: string;
+  createdAt: Date;
+  updatedAt: Date;
+  createdByUid: string;
+  teamEmails: string[];
+}
+
+export interface CashFlowFormValues {
+  type: CashFlowType;
+  title: string;
+  category: string;
+  amount: string;
+  entryDate: string;
+  paymentMethod: CashFlowPaymentMethod;
+  linkedFabricId: string;
+  notes: string;
+}
+
 export type AppView =
   | 'dashboard'
   | 'orders'
   | 'inventory'
   | 'new-order'
-  | 'reports'
+  | 'cashflow'
   | 'settings';

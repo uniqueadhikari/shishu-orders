@@ -61,13 +61,23 @@ export async function saveStoreSettings(
   },
   user: User,
   orders: Order[],
-  inventoryItems: { id: string; teamEmails: string[] }[] = []
+  inventoryItems: { id: string; teamEmails: string[] }[] = [],
+  fabricItems: { id: string; teamEmails: string[] }[] = [],
+  cashFlowEntries: { id: string; teamEmails: string[] }[] = []
 ): Promise<void> {
-  if (!next.brandName.trim()) {
+  const trimmedBrand = next.brandName.trim();
+  const trimmedCurrency = next.currency.trim();
+  if (!trimmedBrand) {
     throw new Error('Please enter a brand name.');
   }
-  if (!next.currency.trim()) {
+  if (trimmedBrand.length > 80) {
+    throw new Error('Brand name must be 80 characters or fewer.');
+  }
+  if (!trimmedCurrency) {
     throw new Error('Please enter a currency label.');
+  }
+  if (trimmedCurrency.length > 16) {
+    throw new Error('Currency label must be 16 characters or fewer.');
   }
   if (
     !Number.isFinite(next.insideValleyRate) ||
@@ -80,13 +90,18 @@ export async function saveStoreSettings(
     throw new Error('Delivery charges must be zero or positive numbers.');
   }
 
-  const normalizedPartners = Array.from(
-    new Set(
-      next.partnerEmails
-        .map((e) => e.trim().toLowerCase())
-        .filter((e) => e.length > 0 && e !== OWNER_EMAIL)
-    )
-  ).slice(0, 5);
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const cleanedPartners = next.partnerEmails
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e.length > 0 && e !== OWNER_EMAIL);
+
+  for (const email of cleanedPartners) {
+    if (email.length > 120 || !emailPattern.test(email)) {
+      throw new Error('Please enter a valid partner Google email address.');
+    }
+  }
+
+  const normalizedPartners = Array.from(new Set(cleanedPartners)).slice(0, 5);
 
   const settingsRef = doc(db, 'settings', 'store');
   try {
@@ -104,7 +119,7 @@ export async function saveStoreSettings(
     handleFirestoreError(error, OperationType.WRITE, 'settings/store');
   }
 
-  // Sync teamEmails across orders, inventory, and active year counters so partner gets instant access
+  // Sync teamEmails across orders, inventory, fabrics, cashflow, and active year counters so partner gets instant access
   if (user.email?.toLowerCase() === OWNER_EMAIL) {
     const teamEmails = Array.from(new Set([OWNER_EMAIL, ...normalizedPartners])).slice(0, 5);
     try {
@@ -125,6 +140,24 @@ export async function saveStoreSettings(
           teamEmails.every((email) => item.teamEmails.includes(email));
         if (!same) {
           refsToUpdate.push(doc(db, 'inventory', item.id));
+        }
+      }
+
+      for (const fab of fabricItems) {
+        const same =
+          fab.teamEmails.length === teamEmails.length &&
+          teamEmails.every((email) => fab.teamEmails.includes(email));
+        if (!same) {
+          refsToUpdate.push(doc(db, 'fabrics', fab.id));
+        }
+      }
+
+      for (const cf of cashFlowEntries) {
+        const same =
+          cf.teamEmails.length === teamEmails.length &&
+          teamEmails.every((email) => cf.teamEmails.includes(email));
+        if (!same) {
+          refsToUpdate.push(doc(db, 'cashflow', cf.id));
         }
       }
 

@@ -13,6 +13,7 @@ import {
 import { OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
 import type {
+  FabricItem,
   InventoryItem,
   Order,
   OrderFormValues,
@@ -571,7 +572,8 @@ export async function updateOrder(
   user: User,
   onStage?: (stage: string) => void,
   allOrders: Order[] = [],
-  allInventory: InventoryItem[] = []
+  allInventory: InventoryItem[] = [],
+  allFabrics: FabricItem[] = []
 ): Promise<void> {
   const totalPhotos = keptPhotos.length + newPhotos.length;
   const validationError = validateOrderForm(values, totalPhotos);
@@ -706,7 +708,8 @@ export async function updateOrder(
       removedPhotoRefs,
       remainingOrders,
       allInventory,
-      { urls: finalPhotos, paths: finalPhotoPaths }
+      { urls: finalPhotos, paths: finalPhotoPaths },
+      allFabrics
     );
     if (cleanupTargets.length > 0) {
       void deleteStoragePaths(cleanupTargets);
@@ -974,7 +977,8 @@ export async function markOrderPaidAndComplete(
 export async function deleteOrder(
   order: Order,
   allOrders: Order[] = [],
-  allInventory: InventoryItem[] = []
+  allInventory: InventoryItem[] = [],
+  allFabrics: FabricItem[] = []
 ): Promise<{ stockRestored: boolean }> {
   const orderRef = doc(db, 'orders', order.id);
   let stockRestored = false;
@@ -1025,7 +1029,9 @@ export async function deleteOrder(
   const cleanupTargets = filterUnreferencedCleanupPaths(
     candidateTargets,
     remainingOrders,
-    allInventory
+    allInventory,
+    undefined,
+    allFabrics
   );
   if (cleanupTargets.length > 0) {
     await deleteStoragePaths(cleanupTargets);

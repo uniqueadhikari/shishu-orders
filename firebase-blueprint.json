@@ -437,6 +437,213 @@
         "createdByUid",
         "teamEmails"
       ]
+    },
+    "FabricItem": {
+      "title": "FabricItem",
+      "description": "Raw fabric roll or stock tracked in meters or yards with optional photo and low-stock alert threshold",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID matching Firestore fabric document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fabricName": {
+          "type": "string",
+          "description": "Fabric display name (e.g. Green Cotton Fabric, Bridal Fabric)",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fabricType": {
+          "type": "string",
+          "description": "Optional fabric material category (e.g. Cotton, Bridal, Silk, Linen)",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "color": {
+          "type": "string",
+          "description": "Optional fabric color or shade",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "meters": {
+          "type": "number",
+          "description": "Current available length in meters or yards"
+        },
+        "unit": {
+          "type": "string",
+          "description": "Measurement unit for the fabric stock",
+          "enum": ["meters", "yards"]
+        },
+        "lowStockThreshold": {
+          "type": "number",
+          "description": "Threshold at or below which low-fabric alert triggers"
+        },
+        "costPerUnit": {
+          "type": "string",
+          "description": "Optional purchase cost per meter or yard",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "supplier": {
+          "type": "string",
+          "description": "Optional supplier or market vendor name",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional reference photo URL or fsphoto reference",
+          "minLength": 0,
+          "maxLength": 2048
+        },
+        "photoPath": {
+          "type": "string",
+          "description": "Optional storage or orderPhotos cleanup path",
+          "minLength": 0,
+          "maxLength": 512
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional fabric width, GSM, dye lot, or rack notes",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Creator Firebase UID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "teamEmails": {
+          "type": "array",
+          "description": "Authorized team emails"
+        }
+      },
+      "required": [
+        "id",
+        "fabricName",
+        "fabricType",
+        "color",
+        "meters",
+        "unit",
+        "lowStockThreshold",
+        "costPerUnit",
+        "supplier",
+        "photoUrl",
+        "photoPath",
+        "notes",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "teamEmails"
+      ]
+    },
+    "CashFlowEntry": {
+      "title": "CashFlowEntry",
+      "description": "Daily expense or extra earning ledger entry for studio cash flow tracking",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID matching Firestore cashflow entry ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Direction of cash movement",
+          "enum": ["expense", "earning"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Short description of the expense or earning",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense or earning category",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive numeric monetary amount"
+        },
+        "entryDate": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel used",
+          "enum": ["Cash", "eSewa / QR", "Bank", "Other"]
+        },
+        "linkedFabricId": {
+          "type": "string",
+          "description": "Optional linked fabric inventory ID if logged from fabric purchase/restock",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional memo or receipt note",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        },
+        "createdByUid": {
+          "type": "string",
+          "description": "Creator Firebase UID",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "teamEmails": {
+          "type": "array",
+          "description": "Authorized team emails"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "title",
+        "category",
+        "amount",
+        "entryDate",
+        "paymentMethod",
+        "linkedFabricId",
+        "notes",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "teamEmails"
+      ]
     }
   },
   "firestore": {
@@ -447,6 +654,14 @@
     "/inventory/{itemId}": {
       "schema": { "$ref": "#/entities/InventoryItem" },
       "description": "Inventory collection tracking Shishu.clo clothing pieces, colors, and live stock quantities"
+    },
+    "/fabrics/{fabricId}": {
+      "schema": { "$ref": "#/entities/FabricItem" },
+      "description": "Fabrics inventory collection tracking fabric types, colors, lengths in meters/yards, and optional photos"
+    },
+    "/cashflow/{entryId}": {
+      "schema": { "$ref": "#/entities/CashFlowEntry" },
+      "description": "Cash flow ledger storing daily studio expenses and extra earnings"
     },
     "/orderPhotos/{photoId}": {
       "schema": { "$ref": "#/entities/OrderPhoto" },

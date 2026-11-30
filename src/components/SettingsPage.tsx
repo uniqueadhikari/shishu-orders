@@ -4,12 +4,14 @@ import { useEffect, useState } from 'react';
 import { OWNER_EMAIL } from '../firebase/config';
 import { getUserFriendlyError } from '../firebase/errors';
 import { saveStoreSettings } from '../services/settings';
-import type { InventoryItem, Order, StoreSettings } from '../types/order';
+import type { CashFlowEntry, FabricItem, InventoryItem, Order, StoreSettings } from '../types/order';
 
 interface SettingsPageProps {
   settings: StoreSettings;
   orders: Order[];
   inventory: InventoryItem[];
+  fabrics?: FabricItem[];
+  cashFlowEntries?: CashFlowEntry[];
   user: User;
   onSignOut: () => void;
   onNotify?: (text: string) => void;
@@ -19,6 +21,8 @@ export function SettingsPage({
   settings,
   orders,
   inventory,
+  fabrics = [],
+  cashFlowEntries = [],
   user,
   onSignOut,
   onNotify,
@@ -65,7 +69,9 @@ export function SettingsPage({
         },
         user,
         orders,
-        inventory
+        inventory,
+        fabrics,
+        cashFlowEntries
       );
       setSavedBanner(true);
       onNotify?.('Studio settings saved and synced');
@@ -112,6 +118,7 @@ export function SettingsPage({
               <input
                 id="brandName"
                 type="text"
+                maxLength={80}
                 disabled={!isOwner}
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
@@ -126,6 +133,7 @@ export function SettingsPage({
               <input
                 id="currency"
                 type="text"
+                maxLength={16}
                 disabled={!isOwner}
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
@@ -227,6 +235,7 @@ export function SettingsPage({
               <input
                 id="partnerEmail"
                 type="email"
+                maxLength={120}
                 disabled={!isOwner}
                 value={partnerEmail}
                 onChange={(e) => setPartnerEmail(e.target.value)}

@@ -157,6 +157,61 @@ service cloud.firestore {
         && isValidEmailList(data.teamEmails, 1, 5);
     }
 
+    function isValidFabricItem(data, fabricId) {
+      return data.keys().hasAll([
+          'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
+          'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
+          'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
+          'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
+          'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+        ])
+        && data.id is string && data.id == fabricId && isValidId(data.id)
+        && data.fabricName is string && data.fabricName.size() >= 1 && data.fabricName.size() <= 160
+        && data.fabricType is string && data.fabricType.size() <= 80
+        && data.color is string && data.color.size() <= 60
+        && data.meters is number && data.meters >= 0 && data.meters <= 1000000
+        && data.unit is string && data.unit in ['meters', 'yards']
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000
+        && data.costPerUnit is string && data.costPerUnit.size() <= 60
+        && data.supplier is string && data.supplier.size() <= 120
+        && data.photoUrl is string && data.photoUrl.size() <= 2048
+        && data.photoPath is string && data.photoPath.size() <= 512
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && isValidEmailList(data.teamEmails, 1, 5);
+    }
+
+    function isValidCashFlowEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'type', 'title', 'category', 'amount', 'entryDate',
+          'paymentMethod', 'linkedFabricId', 'notes',
+          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'title', 'category', 'amount', 'entryDate',
+          'paymentMethod', 'linkedFabricId', 'notes',
+          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+        ])
+        && data.id is string && data.id == entryId && isValidId(data.id)
+        && data.type is string && data.type in ['expense', 'earning']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.entryDate is string && data.entryDate.size() == 10 && data.entryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.paymentMethod is string && data.paymentMethod in ['Cash', 'eSewa / QR', 'Bank', 'Other']
+        && data.linkedFabricId is string && data.linkedFabricId.size() <= 128
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && isValidEmailList(data.teamEmails, 1, 5);
+    }
+
     function isValidOrderPhoto(data, photoId) {
       return data.keys().hasAll([
           'id', 'orderId', 'dataUrl', 'mimeType', 'sizeBytes',
@@ -296,6 +351,85 @@ service cloud.firestore {
           (isBootstrappedAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['teamEmails', 'updatedAt']))
         );
       allow delete: if isValidId(itemId) && isVerified() && (
+        isBootstrappedAdmin() || request.auth.token.email.lower() in existing().teamEmails
+      );
+    }
+
+    // Fabrics inventory collection
+    match /fabrics/{fabricId} {
+      allow get: if isValidId(fabricId) && isVerified() && (
+        isBootstrappedAdmin() || (resource != null && request.auth.token.email.lower() in existing().teamEmails)
+      );
+      allow list: if isVerified() && (
+        isBootstrappedAdmin() || request.auth.token.email.lower() in resource.data.teamEmails
+      );
+      allow create: if isValidId(fabricId)
+        && isVerified()
+        && isValidFabricItem(incoming(), fabricId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && request.auth.token.email.lower() in incoming().teamEmails
+        && isTeamMember();
+      allow update: if isValidId(fabricId)
+        && isVerified()
+        && isValidFabricItem(incoming(), fabricId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && (isBootstrappedAdmin() || request.auth.token.email.lower() in existing().teamEmails)
+        && (
+          // Action: Edit Fabric Details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fabricName', 'fabricType', 'color', 'meters', 'unit',
+            'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl',
+            'photoPath', 'notes', 'updatedAt'
+          ]) ||
+          // Action: Quick Meters Adjustment (use/cut or restock)
+          incoming().diff(existing()).affectedKeys().hasOnly(['meters', 'updatedAt']) ||
+          // Action: Team Access Sync (Admin only)
+          (isBootstrappedAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['teamEmails', 'updatedAt']))
+        );
+      allow delete: if isValidId(fabricId) && isVerified() && (
+        isBootstrappedAdmin() || request.auth.token.email.lower() in existing().teamEmails
+      );
+    }
+
+    // Cash Flow ledger collection (daily expenses & manual earnings)
+    match /cashflow/{entryId} {
+      allow get: if isValidId(entryId) && isVerified() && (
+        isBootstrappedAdmin() || (resource != null && request.auth.token.email.lower() in existing().teamEmails)
+      );
+      allow list: if isVerified() && (
+        isBootstrappedAdmin() || request.auth.token.email.lower() in resource.data.teamEmails
+      );
+      allow create: if isValidId(entryId)
+        && isVerified()
+        && isValidCashFlowEntry(incoming(), entryId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && request.auth.token.email.lower() in incoming().teamEmails
+        && isTeamMember();
+      allow update: if isValidId(entryId)
+        && isVerified()
+        && isValidCashFlowEntry(incoming(), entryId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && (isBootstrappedAdmin() || request.auth.token.email.lower() in existing().teamEmails)
+        && (
+          // Action: Edit Cash Flow Entry
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'title', 'category', 'amount', 'entryDate',
+            'paymentMethod', 'linkedFabricId', 'notes', 'updatedAt'
+          ]) ||
+          // Action: Team Access Sync (Admin only)
+          (isBootstrappedAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['teamEmails', 'updatedAt']))
+        );
+      allow delete: if isValidId(entryId) && isVerified() && (
         isBootstrappedAdmin() || request.auth.token.email.lower() in existing().teamEmails
       );
     }
