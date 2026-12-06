@@ -36,6 +36,8 @@ service cloud.firestore {
     function isAuthorizedPartnerOnSettings() {
       return isVerified()
         && exists(/databases/$(database)/documents/settings/store)
+        && ('partnerEmails' in get(/databases/$(database)/documents/settings/store).data)
+        && get(/databases/$(database)/documents/settings/store).data.partnerEmails is list
         && request.auth.token.email.lower() in get(/databases/$(database)/documents/settings/store).data.partnerEmails;
     }
 
@@ -65,174 +67,201 @@ service cloud.firestore {
         && (items.size() <= 2 || (items[2] is string && items[2].size() <= maxItemLen));
     }
 
-    function isValidOrderItem(item) {
+    function isValidOrderItem(item, strictCreate) {
       return item is map
-        && item.keys().hasAll([
-          'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted'
-        ])
-        && item.keys().hasOnly([
-          'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted',
-          'part', 'category', 'patchwork', 'ageGroup', 'design'
-        ])
-        && item.inventoryItemId is string && item.inventoryItemId.size() <= 128
-        && item.productName is string && item.productName.size() <= 160
-        && item.color is string && item.color.size() <= 60
-        && item.size is string && item.size.size() <= 60
-        && item.quantity is number && item.quantity >= 1 && item.quantity <= 10000
-        && item.unitPrice is string && item.unitPrice.size() <= 60
-        && item.stockDeducted is bool
-        && (!('part' in item) || (item.part is string && item.part.size() <= 80))
-        && (!('category' in item) || (item.category is string && item.category.size() <= 80))
-        && (!('patchwork' in item) || (item.patchwork is string && item.patchwork.size() <= 80))
-        && (!('ageGroup' in item) || (item.ageGroup is string && item.ageGroup.size() <= 80))
-        && (!('design' in item) || (item.design is string && item.design.size() <= 80));
+        && (
+          !strictCreate || (
+            item.keys().hasAll([
+              'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted'
+            ])
+            && item.keys().hasOnly([
+              'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted',
+              'part', 'category', 'patchwork', 'ageGroup', 'design'
+            ])
+          )
+        )
+        && (!('inventoryItemId' in item) || (!strictCreate && item.inventoryItemId == null) || (item.inventoryItemId is string && item.inventoryItemId.size() <= 128))
+        && (!('productName' in item) || (!strictCreate && item.productName == null) || (item.productName is string && item.productName.size() <= 160))
+        && (!('color' in item) || (!strictCreate && item.color == null) || (item.color is string && item.color.size() <= 60))
+        && (!('size' in item) || (!strictCreate && item.size == null) || (item.size is string && item.size.size() <= 60))
+        && (!('quantity' in item) || (item.quantity is number && item.quantity >= 1 && item.quantity <= 10000))
+        && (!('unitPrice' in item) || (!strictCreate && item.unitPrice == null) || isValidAmountField(item.unitPrice))
+        && (!('stockDeducted' in item) || item.stockDeducted is bool)
+        && (!('part' in item) || (!strictCreate && item.part == null) || (item.part is string && item.part.size() <= 80))
+        && (!('category' in item) || (!strictCreate && item.category == null) || (item.category is string && item.category.size() <= 80))
+        && (!('patchwork' in item) || (!strictCreate && item.patchwork == null) || (item.patchwork is string && item.patchwork.size() <= 80))
+        && (!('ageGroup' in item) || (!strictCreate && item.ageGroup == null) || (item.ageGroup is string && item.ageGroup.size() <= 80))
+        && (!('design' in item) || (!strictCreate && item.design == null) || (item.design is string && item.design.size() <= 80));
     }
 
-    function isValidOrder(data, orderId) {
-      return data.keys().hasAll([
-          'id', 'orderNumber', 'customerName', 'phone', 'platform', 'socialContact',
-          'productName', 'photos', 'photoPaths', 'size', 'color', 'notes',
-          'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
-          'totalAmount', 'paidAmount', 'remainingAmount', 'status',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.keys().hasOnly([
-          'id', 'orderNumber', 'customerName', 'phone', 'platform', 'socialContact',
-          'productName', 'photos', 'photoPaths', 'size', 'color', 'notes',
-          'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
-          'totalAmount', 'paidAmount', 'remainingAmount', 'status',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails',
-          'inventoryItemId', 'orderQuantity', 'stockDeducted', 'items',
-          'dueDate', 'readyByDate', 'part', 'category', 'patchwork', 'ageGroup', 'design'
-        ])
-        && data.id is string && data.id == orderId && isValidId(data.id)
-        && data.orderNumber is string && data.orderNumber.size() >= 10 && data.orderNumber.size() <= 24 && data.orderNumber.matches('^SH-[0-9]{4}-[0-9]{1,8}$')
-        && data.customerName is string && data.customerName.size() <= 120
-        && data.phone is string && data.phone.size() <= 30
-        && data.platform is string && data.platform in ['', 'TikTok', 'Instagram', 'WhatsApp']
-        && data.socialContact is string && data.socialContact.size() <= 120
-        && data.productName is string && data.productName.size() <= 160
-        && isValidBoundedStringList(data.photos, 3, 2048)
-        && isValidBoundedStringList(data.photoPaths, 3, 512)
-        && data.size is string && data.size.size() <= 60
-        && data.color is string && data.color.size() <= 60
-        && data.notes is string && data.notes.size() <= 1000
-        && data.deliveryArea is string && data.deliveryArea.size() <= 60
-        && data.paymentType is string && data.paymentType in ['', 'FULL_PAID', 'HALF_WITH_DELIVERY', 'HALF_WITHOUT_DELIVERY', 'FULL_COD', 'DELIVERY_ONLY']
-        && isValidAmountField(data.productAmount)
-        && isValidAmountField(data.deliveryCharge)
-        && isValidAmountField(data.totalAmount)
-        && isValidAmountField(data.paidAmount)
-        && isValidAmountField(data.remainingAmount)
-        && data.status is string && data.status in ['NEW', 'CONFIRMED', 'PROCESSING', 'READY', 'SHIPPED', 'COMPLETED', 'CANCELLED', 'RETURNED']
-        && (!('inventoryItemId' in data) || (data.inventoryItemId is string && data.inventoryItemId.size() <= 128))
-        && (!('orderQuantity' in data) || (data.orderQuantity is number && data.orderQuantity >= 1 && data.orderQuantity <= 10000))
-        && (!('stockDeducted' in data) || data.stockDeducted is bool)
-        && (!('items' in data) || (
+    // strictCreate == true on create (enforces exact hasAll/hasOnly schema);
+    // strictCreate == false on update (validates all modified fields in `affected` while allowing untouched legacy/nullable fields)
+    function isValidOrder(data, orderId, strictCreate, affected) {
+      return (
+          !strictCreate || (
+            data.keys().hasAll([
+              'id', 'orderNumber', 'customerName', 'phone', 'platform', 'socialContact',
+              'productName', 'photos', 'photoPaths', 'size', 'color', 'notes',
+              'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
+              'totalAmount', 'paidAmount', 'remainingAmount', 'status',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+            && data.keys().hasOnly([
+              'id', 'orderNumber', 'customerName', 'phone', 'platform', 'socialContact',
+              'productName', 'photos', 'photoPaths', 'size', 'color', 'notes',
+              'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
+              'totalAmount', 'paidAmount', 'remainingAmount', 'status',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails',
+              'inventoryItemId', 'orderQuantity', 'stockDeducted', 'items',
+              'dueDate', 'readyByDate', 'part', 'category', 'patchwork', 'ageGroup', 'design'
+            ])
+          )
+        )
+        && ((!strictCreate && !('id' in affected)) || !('id' in data) || (data.id is string && data.id == orderId && isValidId(data.id)))
+        && ((!strictCreate && !('orderNumber' in affected)) || !('orderNumber' in data) || (
+          data.orderNumber is string
+          && data.orderNumber.size() >= 1
+          && data.orderNumber.size() <= 40
+          && (!strictCreate || (data.orderNumber.size() >= 10 && data.orderNumber.matches('^SH-[0-9]{4}-[0-9]{1,8}$')))
+        ))
+        && ((!strictCreate && !('customerName' in affected)) || !('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120))
+        && ((!strictCreate && !('phone' in affected)) || !('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && ((!strictCreate && !('platform' in affected)) || !('platform' in data) || (data.platform is string && data.platform.size() <= 40 && (!strictCreate || data.platform in ['', 'TikTok', 'Instagram', 'WhatsApp'])))
+        && ((!strictCreate && !('socialContact' in affected)) || !('socialContact' in data) || (data.socialContact is string && data.socialContact.size() <= 120))
+        && ((!strictCreate && !('productName' in affected)) || !('productName' in data) || (data.productName is string && data.productName.size() <= 160))
+        && ((!strictCreate && !('photos' in affected)) || !('photos' in data) || isValidBoundedStringList(data.photos, 3, strictCreate ? 2048 : 360000))
+        && ((!strictCreate && !('photoPaths' in affected)) || !('photoPaths' in data) || isValidBoundedStringList(data.photoPaths, 3, 512))
+        && ((!strictCreate && !('size' in affected)) || !('size' in data) || (data.size is string && data.size.size() <= 60))
+        && ((!strictCreate && !('color' in affected)) || !('color' in data) || (data.color is string && data.color.size() <= 60))
+        && ((!strictCreate && !('notes' in affected)) || !('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && ((!strictCreate && !('deliveryArea' in affected)) || !('deliveryArea' in data) || (data.deliveryArea is string && data.deliveryArea.size() <= 60))
+        && ((!strictCreate && !('paymentType' in affected)) || !('paymentType' in data) || (data.paymentType is string && data.paymentType.size() <= 40 && (!strictCreate || data.paymentType in ['', 'FULL_PAID', 'HALF_WITH_DELIVERY', 'HALF_WITHOUT_DELIVERY', 'FULL_COD', 'DELIVERY_ONLY'])))
+        && ((!strictCreate && !('productAmount' in affected)) || !('productAmount' in data) || isValidAmountField(data.productAmount))
+        && ((!strictCreate && !('deliveryCharge' in affected)) || !('deliveryCharge' in data) || isValidAmountField(data.deliveryCharge))
+        && ((!strictCreate && !('totalAmount' in affected)) || !('totalAmount' in data) || isValidAmountField(data.totalAmount))
+        && ((!strictCreate && !('paidAmount' in affected)) || !('paidAmount' in data) || isValidAmountField(data.paidAmount))
+        && ((!strictCreate && !('remainingAmount' in affected)) || !('remainingAmount' in data) || isValidAmountField(data.remainingAmount))
+        && ((!strictCreate && !('status' in affected)) || (data.status is string && data.status in ['NEW', 'CONFIRMED', 'PROCESSING', 'READY', 'SHIPPED', 'COMPLETED', 'CANCELLED', 'RETURNED']))
+        && ((!strictCreate && !('inventoryItemId' in affected)) || !('inventoryItemId' in data) || (data.inventoryItemId is string && data.inventoryItemId.size() <= 128))
+        && ((!strictCreate && !('orderQuantity' in affected)) || !('orderQuantity' in data) || (data.orderQuantity is number && data.orderQuantity >= 1 && data.orderQuantity <= 10000))
+        && ((!strictCreate && !('stockDeducted' in affected)) || !('stockDeducted' in data) || data.stockDeducted is bool)
+        && ((!strictCreate && !('items' in affected)) || !('items' in data) || (
           data.items is list
           && data.items.size() <= 15
-          && (data.items.size() == 0 || isValidOrderItem(data.items[0]))
+          && (data.items.size() == 0 || isValidOrderItem(data.items[0], strictCreate))
         ))
-        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
-        && (!('readyByDate' in data) || (data.readyByDate is string && data.readyByDate.size() <= 40))
-        && (!('part' in data) || (data.part is string && data.part.size() <= 80))
-        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
-        && (!('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
-        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 80))
-        && (!('design' in data) || (data.design is string && data.design.size() <= 80))
-        && data.createdAt is timestamp
+        && ((!strictCreate && !('dueDate' in affected)) || !('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+        && ((!strictCreate && !('readyByDate' in affected)) || !('readyByDate' in data) || (data.readyByDate is string && data.readyByDate.size() <= 40))
+        && ((!strictCreate && !('part' in affected)) || !('part' in data) || (data.part is string && data.part.size() <= 80))
+        && ((!strictCreate && !('category' in affected)) || !('category' in data) || (data.category is string && data.category.size() <= 80))
+        && ((!strictCreate && !('patchwork' in affected)) || !('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
+        && ((!strictCreate && !('ageGroup' in affected)) || !('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 80))
+        && ((!strictCreate && !('design' in affected)) || !('design' in data) || (data.design is string && data.design.size() <= 80))
+        && (!strictCreate || data.createdAt is timestamp)
         && data.updatedAt is timestamp
-        && data.createdByUid is string && data.createdByUid.size() <= 128
-        && isValidEmailList(data.teamEmails, 1, 20);
+        && (!strictCreate || (data.createdByUid is string && data.createdByUid.size() <= 128))
+        && ((!strictCreate && !('teamEmails' in affected)) || !('teamEmails' in data) || isValidEmailList(data.teamEmails, 0, 20));
     }
 
-    function isValidInventoryItem(data, itemId) {
-      return data.keys().hasAll([
-          'id', 'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
-          'unitPrice', 'photoUrl', 'photoPath', 'notes',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.keys().hasOnly([
-          'id', 'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
-          'unitPrice', 'photoUrl', 'photoPath', 'notes',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails',
-          'part', 'category', 'patchwork', 'ageGroup', 'design', 'fabricId'
-        ])
-        && data.id is string && data.id == itemId && isValidId(data.id)
-        && data.pieceName is string && data.pieceName.size() >= 1 && data.pieceName.size() <= 160
-        && data.color is string && data.color.size() <= 60
-        && data.size is string && data.size.size() <= 60
-        && data.quantity is number && data.quantity >= 0 && data.quantity <= 100000
-        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000
-        && data.unitPrice is string && data.unitPrice.size() <= 60
-        && data.photoUrl is string && data.photoUrl.size() <= 2048
-        && data.photoPath is string && data.photoPath.size() <= 512
-        && data.notes is string && data.notes.size() <= 500
-        && (!('part' in data) || (data.part is string && data.part.size() <= 80))
-        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
-        && (!('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
-        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 80))
-        && (!('design' in data) || (data.design is string && data.design.size() <= 80))
-        && (!('fabricId' in data) || (data.fabricId is string && data.fabricId.size() <= 128))
-        && data.createdAt is timestamp
+    function isValidInventoryItem(data, itemId, strictCreate, affected) {
+      return (
+          !strictCreate || (
+            data.keys().hasAll([
+              'id', 'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
+              'unitPrice', 'photoUrl', 'photoPath', 'notes',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+            && data.keys().hasOnly([
+              'id', 'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
+              'unitPrice', 'photoUrl', 'photoPath', 'notes',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails',
+              'part', 'category', 'patchwork', 'ageGroup', 'design', 'fabricId'
+            ])
+          )
+        )
+        && ((!strictCreate && !('id' in affected)) || !('id' in data) || (data.id is string && data.id == itemId && isValidId(data.id)))
+        && ((!strictCreate && !('pieceName' in affected)) || !('pieceName' in data) || (data.pieceName is string && data.pieceName.size() >= 1 && data.pieceName.size() <= 160))
+        && ((!strictCreate && !('color' in affected)) || !('color' in data) || (data.color is string && data.color.size() <= 60))
+        && ((!strictCreate && !('size' in affected)) || !('size' in data) || (data.size is string && data.size.size() <= 60))
+        && ((!strictCreate && !('quantity' in affected)) || (data.quantity is number && data.quantity >= 0 && data.quantity <= 100000))
+        && ((!strictCreate && !('lowStockThreshold' in affected)) || !('lowStockThreshold' in data) || (data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000))
+        && ((!strictCreate && !('unitPrice' in affected)) || !('unitPrice' in data) || isValidAmountField(data.unitPrice))
+        && ((!strictCreate && !('photoUrl' in affected)) || !('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= (strictCreate ? 2048 : 360000)))
+        && ((!strictCreate && !('photoPath' in affected)) || !('photoPath' in data) || (data.photoPath is string && data.photoPath.size() <= 512))
+        && ((!strictCreate && !('notes' in affected)) || !('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && ((!strictCreate && !('part' in affected)) || !('part' in data) || (data.part is string && data.part.size() <= 80))
+        && ((!strictCreate && !('category' in affected)) || !('category' in data) || (data.category is string && data.category.size() <= 80))
+        && ((!strictCreate && !('patchwork' in affected)) || !('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
+        && ((!strictCreate && !('ageGroup' in affected)) || !('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 80))
+        && ((!strictCreate && !('design' in affected)) || !('design' in data) || (data.design is string && data.design.size() <= 80))
+        && ((!strictCreate && !('fabricId' in affected)) || !('fabricId' in data) || (data.fabricId is string && data.fabricId.size() <= 128))
+        && (!strictCreate || data.createdAt is timestamp)
         && data.updatedAt is timestamp
-        && data.createdByUid is string && data.createdByUid.size() <= 128
-        && isValidEmailList(data.teamEmails, 1, 20);
+        && (!strictCreate || (data.createdByUid is string && data.createdByUid.size() <= 128))
+        && ((!strictCreate && !('teamEmails' in affected)) || !('teamEmails' in data) || isValidEmailList(data.teamEmails, 0, 20));
     }
 
-    function isValidFabricItem(data, fabricId) {
-      return data.keys().hasAll([
-          'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
-          'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
-          'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.keys().hasOnly([
-          'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
-          'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
-          'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.id is string && data.id == fabricId && isValidId(data.id)
-        && data.fabricName is string && data.fabricName.size() >= 1 && data.fabricName.size() <= 160
-        && data.fabricType is string && data.fabricType.size() <= 80
-        && data.color is string && data.color.size() <= 60
-        && data.meters is number && data.meters >= 0 && data.meters <= 1000000
-        && data.unit is string && data.unit in ['meters', 'yards']
-        && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000
-        && data.costPerUnit is string && data.costPerUnit.size() <= 60
-        && data.supplier is string && data.supplier.size() <= 120
-        && data.photoUrl is string && data.photoUrl.size() <= 2048
-        && data.photoPath is string && data.photoPath.size() <= 512
-        && data.notes is string && data.notes.size() <= 500
-        && data.createdAt is timestamp
+    function isValidFabricItem(data, fabricId, strictCreate, affected) {
+      return (
+          !strictCreate || (
+            data.keys().hasAll([
+              'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
+              'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
+              'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+            && data.keys().hasOnly([
+              'id', 'fabricName', 'fabricType', 'color', 'meters', 'unit',
+              'lowStockThreshold', 'costPerUnit', 'supplier', 'photoUrl', 'photoPath',
+              'notes', 'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+          )
+        )
+        && ((!strictCreate && !('id' in affected)) || !('id' in data) || (data.id is string && data.id == fabricId && isValidId(data.id)))
+        && ((!strictCreate && !('fabricName' in affected)) || !('fabricName' in data) || (data.fabricName is string && data.fabricName.size() >= 1 && data.fabricName.size() <= 160))
+        && ((!strictCreate && !('fabricType' in affected)) || !('fabricType' in data) || (data.fabricType is string && data.fabricType.size() <= 80))
+        && ((!strictCreate && !('color' in affected)) || !('color' in data) || (data.color is string && data.color.size() <= 60))
+        && ((!strictCreate && !('meters' in affected)) || (data.meters is number && data.meters >= 0 && data.meters <= 1000000))
+        && ((!strictCreate && !('unit' in affected)) || !('unit' in data) || (data.unit is string && data.unit in ['meters', 'yards']))
+        && ((!strictCreate && !('lowStockThreshold' in affected)) || !('lowStockThreshold' in data) || (data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 10000))
+        && ((!strictCreate && !('costPerUnit' in affected)) || !('costPerUnit' in data) || isValidAmountField(data.costPerUnit))
+        && ((!strictCreate && !('supplier' in affected)) || !('supplier' in data) || (data.supplier is string && data.supplier.size() <= 120))
+        && ((!strictCreate && !('photoUrl' in affected)) || !('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= (strictCreate ? 2048 : 360000)))
+        && ((!strictCreate && !('photoPath' in affected)) || !('photoPath' in data) || (data.photoPath is string && data.photoPath.size() <= 512))
+        && ((!strictCreate && !('notes' in affected)) || !('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!strictCreate || data.createdAt is timestamp)
         && data.updatedAt is timestamp
-        && data.createdByUid is string && data.createdByUid.size() <= 128
-        && isValidEmailList(data.teamEmails, 1, 20);
+        && (!strictCreate || (data.createdByUid is string && data.createdByUid.size() <= 128))
+        && ((!strictCreate && !('teamEmails' in affected)) || !('teamEmails' in data) || isValidEmailList(data.teamEmails, 0, 20));
     }
 
-    function isValidCashFlowEntry(data, entryId) {
-      return data.keys().hasAll([
-          'id', 'type', 'title', 'category', 'amount', 'entryDate',
-          'paymentMethod', 'linkedFabricId', 'notes',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.keys().hasOnly([
-          'id', 'type', 'title', 'category', 'amount', 'entryDate',
-          'paymentMethod', 'linkedFabricId', 'notes',
-          'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
-        ])
-        && data.id is string && data.id == entryId && isValidId(data.id)
-        && data.type is string && data.type in ['expense', 'earning']
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
-        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
-        && data.amount is number && data.amount > 0 && data.amount <= 100000000
-        && data.entryDate is string && data.entryDate.size() == 10 && data.entryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && data.paymentMethod is string && data.paymentMethod in ['Cash', 'eSewa / QR', 'Bank', 'Other']
-        && data.linkedFabricId is string && data.linkedFabricId.size() <= 128
-        && data.notes is string && data.notes.size() <= 500
-        && data.createdAt is timestamp
+    function isValidCashFlowEntry(data, entryId, strictCreate, affected) {
+      return (
+          !strictCreate || (
+            data.keys().hasAll([
+              'id', 'type', 'title', 'category', 'amount', 'entryDate',
+              'paymentMethod', 'linkedFabricId', 'notes',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+            && data.keys().hasOnly([
+              'id', 'type', 'title', 'category', 'amount', 'entryDate',
+              'paymentMethod', 'linkedFabricId', 'notes',
+              'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
+            ])
+          )
+        )
+        && ((!strictCreate && !('id' in affected)) || !('id' in data) || (data.id is string && data.id == entryId && isValidId(data.id)))
+        && ((!strictCreate && !('type' in affected)) || (data.type is string && data.type in ['expense', 'earning']))
+        && ((!strictCreate && !('title' in affected)) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 160))
+        && ((!strictCreate && !('category' in affected)) || (data.category is string && data.category.size() >= 1 && data.category.size() <= 60))
+        && ((!strictCreate && !('amount' in affected)) || (data.amount is number && data.amount > 0 && data.amount <= 100000000))
+        && ((!strictCreate && !('entryDate' in affected)) || (data.entryDate is string && data.entryDate.size() == 10 && data.entryDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && ((!strictCreate && !('paymentMethod' in affected)) || (data.paymentMethod is string && data.paymentMethod in ['Cash', 'eSewa / QR', 'Bank', 'Other']))
+        && ((!strictCreate && !('linkedFabricId' in affected)) || !('linkedFabricId' in data) || (data.linkedFabricId is string && data.linkedFabricId.size() <= 128))
+        && ((!strictCreate && !('notes' in affected)) || !('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!strictCreate || data.createdAt is timestamp)
         && data.updatedAt is timestamp
-        && data.createdByUid is string && data.createdByUid.size() <= 128
-        && isValidEmailList(data.teamEmails, 1, 20);
+        && (!strictCreate || (data.createdByUid is string && data.createdByUid.size() <= 128))
+        && ((!strictCreate && !('teamEmails' in affected)) || !('teamEmails' in data) || isValidEmailList(data.teamEmails, 0, 20));
     }
 
     function isValidOrderPhoto(data, photoId) {
@@ -255,13 +284,17 @@ service cloud.firestore {
         && isValidEmailList(data.teamEmails, 1, 20);
     }
 
-    function isValidCounter(data) {
-      return data.keys().hasAll(['year', 'lastSequence', 'updatedAt', 'teamEmails'])
-        && data.keys().hasOnly(['year', 'lastSequence', 'updatedAt', 'teamEmails'])
-        && data.year is number && data.year >= 2024 && data.year <= 2100
-        && data.lastSequence is number && data.lastSequence >= 1
+    function isValidCounter(data, strictCreate, affected) {
+      return (
+          !strictCreate || (
+            data.keys().hasAll(['year', 'lastSequence', 'updatedAt', 'teamEmails'])
+            && data.keys().hasOnly(['year', 'lastSequence', 'updatedAt', 'teamEmails'])
+          )
+        )
+        && ((!strictCreate && !('year' in affected)) || (data.year is number && data.year >= 2024 && data.year <= 2100))
+        && ((!strictCreate && !('lastSequence' in affected)) || (data.lastSequence is number && data.lastSequence >= 1))
         && data.updatedAt is timestamp
-        && isValidEmailList(data.teamEmails, 1, 20);
+        && ((!strictCreate && !('teamEmails' in affected)) || !('teamEmails' in data) || isValidEmailList(data.teamEmails, 0, 20));
     }
 
     function isValidSettings(data) {
@@ -294,7 +327,7 @@ service cloud.firestore {
       allow list: if isAdminUser();
       allow create: if isVerified()
         && isValidId(orderId)
-        && isValidOrder(incoming(), orderId)
+        && isValidOrder(incoming(), orderId, true, [])
         && incoming().createdByUid == request.auth.uid
         && incoming().createdByUid.size() >= 1
         && incoming().createdAt == request.time
@@ -303,11 +336,11 @@ service cloud.firestore {
         && isAdminUser();
       allow update: if isVerified()
         && isValidId(orderId)
-        && isValidOrder(incoming(), orderId)
-        && incoming().id == existing().id
-        && incoming().orderNumber == existing().orderNumber
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdByUid == existing().createdByUid
+        && isValidOrder(incoming(), orderId, false, incoming().diff(existing()).affectedKeys())
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && (!('orderNumber' in existing()) || incoming().orderNumber == existing().orderNumber)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid)
         && incoming().updatedAt == request.time
         && isAdminUser()
         && (
@@ -318,12 +351,15 @@ service cloud.firestore {
             'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
             'totalAmount', 'paidAmount', 'remainingAmount', 'status',
             'inventoryItemId', 'orderQuantity', 'stockDeducted', 'items',
+            'dueDate', 'readyByDate', 'part', 'category', 'patchwork', 'ageGroup', 'design',
             'teamEmails', 'updatedAt'
           ]) ||
           // Action: Quick Status Update (and automated stock sync across single/multi-piece items)
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockDeducted', 'items', 'updatedAt']) ||
           // Action: Quick Status Update (single-item stock sync)
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockDeducted', 'updatedAt']) ||
+          // Action: Quick Ready-By Date Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'updatedAt']) ||
           // Action: Quick Mark Paid & Complete
           incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'remainingAmount', 'status', 'stockDeducted', 'items', 'updatedAt']) ||
           // Action: Quick Status Update (legacy single-field status)
@@ -340,7 +376,7 @@ service cloud.firestore {
       allow list: if isAdminUser();
       allow create: if isVerified()
         && isValidId(itemId)
-        && isValidInventoryItem(incoming(), itemId)
+        && isValidInventoryItem(incoming(), itemId, true, [])
         && incoming().createdByUid == request.auth.uid
         && incoming().createdByUid.size() >= 1
         && incoming().createdAt == request.time
@@ -349,17 +385,19 @@ service cloud.firestore {
         && isAdminUser();
       allow update: if isVerified()
         && isValidId(itemId)
-        && isValidInventoryItem(incoming(), itemId)
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdByUid == existing().createdByUid
+        && isValidInventoryItem(incoming(), itemId, false, incoming().diff(existing()).affectedKeys())
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid)
         && incoming().updatedAt == request.time
         && isAdminUser()
         && (
           // Action: Edit Inventory Item Details
           incoming().diff(existing()).affectedKeys().hasOnly([
             'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
-            'unitPrice', 'photoUrl', 'photoPath', 'notes', 'teamEmails', 'updatedAt'
+            'unitPrice', 'photoUrl', 'photoPath', 'notes',
+            'part', 'category', 'patchwork', 'ageGroup', 'design', 'fabricId',
+            'teamEmails', 'updatedAt'
           ]) ||
           // Action: Quick Stock Adjustment (manual +/- or automated order sync)
           incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
@@ -375,7 +413,7 @@ service cloud.firestore {
       allow list: if isAdminUser();
       allow create: if isVerified()
         && isValidId(fabricId)
-        && isValidFabricItem(incoming(), fabricId)
+        && isValidFabricItem(incoming(), fabricId, true, [])
         && incoming().createdByUid == request.auth.uid
         && incoming().createdByUid.size() >= 1
         && incoming().createdAt == request.time
@@ -384,10 +422,10 @@ service cloud.firestore {
         && isAdminUser();
       allow update: if isVerified()
         && isValidId(fabricId)
-        && isValidFabricItem(incoming(), fabricId)
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdByUid == existing().createdByUid
+        && isValidFabricItem(incoming(), fabricId, false, incoming().diff(existing()).affectedKeys())
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid)
         && incoming().updatedAt == request.time
         && isAdminUser()
         && (
@@ -411,7 +449,7 @@ service cloud.firestore {
       allow list: if isAdminUser();
       allow create: if isVerified()
         && isValidId(entryId)
-        && isValidCashFlowEntry(incoming(), entryId)
+        && isValidCashFlowEntry(incoming(), entryId, true, [])
         && incoming().createdByUid == request.auth.uid
         && incoming().createdByUid.size() >= 1
         && incoming().createdAt == request.time
@@ -420,10 +458,10 @@ service cloud.firestore {
         && isAdminUser();
       allow update: if isVerified()
         && isValidId(entryId)
-        && isValidCashFlowEntry(incoming(), entryId)
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().createdByUid == existing().createdByUid
+        && isValidCashFlowEntry(incoming(), entryId, false, incoming().diff(existing()).affectedKeys())
+        && (!('id' in existing()) || incoming().id == existing().id)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid)
         && incoming().updatedAt == request.time
         && isAdminUser()
         && (
@@ -457,15 +495,15 @@ service cloud.firestore {
       allow get: if isValidId(yearId) && isAdminUser();
       allow create: if isVerified()
         && isValidId(yearId)
-        && isValidCounter(incoming())
+        && isValidCounter(incoming(), true, [])
         && incoming().lastSequence == 1
         && incoming().updatedAt == request.time
         && request.auth.token.email.lower() in incoming().teamEmails
         && isAdminUser();
       allow update: if isVerified()
         && isValidId(yearId)
-        && isValidCounter(incoming())
-        && incoming().year == existing().year
+        && isValidCounter(incoming(), false, incoming().diff(existing()).affectedKeys())
+        && (!('year' in existing()) || incoming().year == existing().year)
         && incoming().updatedAt == request.time
         && isAdminUser()
         && (
@@ -477,7 +515,12 @@ service cloud.firestore {
     // Store Settings (settings/store)
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && isVerified() && (
-        isBootstrappedAdmin() || (resource != null && request.auth.token.email.lower() in existing().partnerEmails)
+        isBootstrappedAdmin() || (
+          resource != null
+          && ('partnerEmails' in existing())
+          && existing().partnerEmails is list
+          && request.auth.token.email.lower() in existing().partnerEmails
+        )
       );
       allow create: if isVerified()
         && isValidId(settingId)

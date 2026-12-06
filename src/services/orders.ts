@@ -8,6 +8,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import { MAX_ADMIN_EMAILS, OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
@@ -20,7 +21,7 @@ import type {
   OrderStatus,
   StoreSettings,
 } from '../types/order';
-import { parseAmountNumber } from '../utils/payment';
+import { getEffectivePartLabel, getEffectiveSizeAge, parseAmountNumber } from '../utils/payment';
 import {
   type CompressedPhoto,
   compressImageToTarget,
@@ -54,21 +55,31 @@ export function isStockActiveStatus(status: OrderStatus): boolean {
 }
 
 function sanitizeLineItem(raw: Partial<OrderLineItem>, fallbackStockDeducted = false): OrderLineItem {
-  return {
+  const part = getEffectivePartLabel(raw.part, raw.category).slice(0, 80);
+  const ageGroup = String(raw.ageGroup ?? '').trim().slice(0, 80);
+  const category = String(raw.category ?? '').trim().slice(0, 80);
+  const sanitized: OrderLineItem = {
     inventoryItemId: String(raw.inventoryItemId ?? '').trim().slice(0, 128),
     productName: String(raw.productName ?? '').trim().slice(0, 160),
+    part,
+    patchwork: String(raw.patchwork ?? '').trim().slice(0, 80),
     color: String(raw.color ?? '').trim().slice(0, 60),
     size: String(raw.size ?? '').trim().slice(0, 60),
     quantity: normalizeOrderQty(raw.quantity),
     unitPrice: String(raw.unitPrice ?? '').trim().slice(0, 60),
     stockDeducted: Boolean(raw.stockDeducted ?? fallbackStockDeducted),
   };
+  if (category) sanitized.category = category;
+  if (ageGroup) sanitized.ageGroup = ageGroup;
+  return sanitized;
 }
 
 function isLineItemEmpty(item: OrderLineItem): boolean {
   return (
     !item.inventoryItemId &&
     !item.productName &&
+    !item.part &&
+    !item.patchwork &&
     !item.color &&
     !item.size &&
     !item.unitPrice &&
@@ -79,31 +90,74 @@ function isLineItemEmpty(item: OrderLineItem): boolean {
 export function getOrderLineItems(
   order: Pick<
     Order,
-    'items' | 'productName' | 'color' | 'size' | 'inventoryItemId' | 'orderQuantity' | 'stockDeducted'
+    | 'items'
+    | 'productName'
+    | 'part'
+    | 'category'
+    | 'patchwork'
+    | 'color'
+    | 'size'
+    | 'ageGroup'
+    | 'inventoryItemId'
+    | 'orderQuantity'
+    | 'stockDeducted'
   >
 ): OrderLineItem[] {
   if (Array.isArray(order.items) && order.items.length > 0) {
     return order.items.map((item) => sanitizeLineItem(item, order.stockDeducted));
   }
+  const effectivePart = getEffectivePartLabel(order.part, order.category);
   const hasLegacyDetails = Boolean(
     order.productName?.trim() ||
+      effectivePart ||
+      order.patchwork?.trim() ||
       order.color?.trim() ||
       order.size?.trim() ||
+      order.ageGroup?.trim() ||
       order.inventoryItemId?.trim() ||
       order.orderQuantity > 1
   );
   if (!hasLegacyDetails) return [];
-  return [
-    {
-      inventoryItemId: order.inventoryItemId || '',
-      productName: order.productName || '',
-      color: order.color || '',
-      size: order.size || '',
-      quantity: normalizeOrderQty(order.orderQuantity),
-      unitPrice: '',
-      stockDeducted: Boolean(order.stockDeducted),
-    },
-  ];
+  const legacyItem: OrderLineItem = {
+    inventoryItemId: order.inventoryItemId || '',
+    productName: order.productName || '',
+    part: effectivePart,
+    patchwork: order.patchwork || '',
+    color: order.color || '',
+    size: order.size || '',
+    quantity: normalizeOrderQty(order.orderQuantity),
+    unitPrice: '',
+    stockDeducted: Boolean(order.stockDeducted),
+  };
+  if (order.category) legacyItem.category = order.category;
+  if (order.ageGroup) legacyItem.ageGroup = order.ageGroup;
+  return [legacyItem];
+}
+
+export function getOrderEffectivePart(
+  order: Pick<Order, 'part' | 'category' | 'items'>
+): string {
+  const top = getEffectivePartLabel(order.part, order.category);
+  if (top) return top;
+  const lineItems = Array.isArray(order.items) ? order.items : [];
+  for (const li of lineItems) {
+    const p = getEffectivePartLabel(li.part, li.category);
+    if (p) return p;
+  }
+  return '';
+}
+
+export function getOrderEffectiveSizeAge(
+  order: Pick<Order, 'size' | 'ageGroup' | 'items'>
+): string {
+  const top = getEffectiveSizeAge(order.size, order.ageGroup);
+  if (top) return top;
+  const lineItems = Array.isArray(order.items) ? order.items : [];
+  for (const li of lineItems) {
+    const s = getEffectiveSizeAge(li.size, li.ageGroup);
+    if (s) return s;
+  }
+  return '';
 }
 
 function joinBoundedUnique(values: string[], maxLen: number): string {
@@ -128,6 +182,8 @@ function joinBoundedUnique(values: string[], maxLen: number): string {
 
 function summarizeLineItems(items: OrderLineItem[]): {
   productName: string;
+  part: string;
+  patchwork: string;
   color: string;
   size: string;
   inventoryItemId: string;
@@ -136,6 +192,8 @@ function summarizeLineItems(items: OrderLineItem[]): {
   if (items.length === 0) {
     return {
       productName: '',
+      part: '',
+      patchwork: '',
       color: '',
       size: '',
       inventoryItemId: '',
@@ -146,8 +204,10 @@ function summarizeLineItems(items: OrderLineItem[]): {
     const first = items[0];
     return {
       productName: first.productName.slice(0, 160),
+      part: getEffectivePartLabel(first.part, first.category).slice(0, 80),
+      patchwork: first.patchwork.slice(0, 80),
       color: first.color.slice(0, 60),
-      size: first.size.slice(0, 60),
+      size: getEffectiveSizeAge(first.size, first.ageGroup).slice(0, 60),
       inventoryItemId: first.inventoryItemId.slice(0, 128),
       orderQuantity: normalizeOrderQty(first.quantity),
     };
@@ -164,12 +224,20 @@ function summarizeLineItems(items: OrderLineItem[]): {
 
   return {
     productName,
+    part: joinBoundedUnique(
+      items.map((i) => getEffectivePartLabel(i.part, i.category)),
+      80
+    ),
+    patchwork: joinBoundedUnique(
+      items.map((i) => i.patchwork),
+      80
+    ),
     color: joinBoundedUnique(
       items.map((i) => i.color),
       60
     ),
     size: joinBoundedUnique(
-      items.map((i) => i.size),
+      items.map((i) => getEffectiveSizeAge(i.size, i.ageGroup)),
       60
     ),
     inventoryItemId: items.find((i) => i.inventoryItemId)?.inventoryItemId ?? '',
@@ -185,8 +253,12 @@ function mapDocToOrder(id: string, data: Record<string, unknown>): Order {
           sanitizeLineItem({
             inventoryItemId: String(entry.inventoryItemId ?? ''),
             productName: String(entry.productName ?? ''),
+            part: String(entry.part ?? ''),
+            category: entry.category ? String(entry.category) : undefined,
+            patchwork: String(entry.patchwork ?? ''),
             color: String(entry.color ?? ''),
             size: String(entry.size ?? ''),
+            ageGroup: entry.ageGroup ? String(entry.ageGroup) : undefined,
             quantity: Number(entry.quantity ?? 1),
             unitPrice: String(entry.unitPrice ?? ''),
             stockDeducted: Boolean(entry.stockDeducted),
@@ -202,9 +274,13 @@ function mapDocToOrder(id: string, data: Record<string, unknown>): Order {
     platform: (data.platform as Order['platform']) ?? '',
     socialContact: String(data.socialContact ?? ''),
     productName: String(data.productName ?? ''),
+    part: String(data.part ?? ''),
+    category: data.category ? String(data.category) : undefined,
+    patchwork: String(data.patchwork ?? ''),
     photos: Array.isArray(data.photos) ? data.photos.map(String) : [],
     photoPaths: Array.isArray(data.photoPaths) ? data.photoPaths.map(String) : [],
     size: String(data.size ?? ''),
+    ageGroup: data.ageGroup ? String(data.ageGroup) : undefined,
     color: String(data.color ?? ''),
     notes: String(data.notes ?? ''),
     productAmount: normalizeAmountField(data.productAmount),
@@ -215,6 +291,7 @@ function mapDocToOrder(id: string, data: Record<string, unknown>): Order {
     paidAmount: normalizeAmountField(data.paidAmount),
     remainingAmount: normalizeAmountField(data.remainingAmount),
     status: (data.status as OrderStatus) ?? 'NEW',
+    dueDate: String(data.dueDate ?? data.readyByDate ?? ''),
     inventoryItemId: String(data.inventoryItemId ?? ''),
     orderQuantity: normalizeOrderQty(data.orderQuantity),
     stockDeducted: Boolean(data.stockDeducted),
@@ -232,6 +309,7 @@ export function validateOrderForm(values: OrderFormValues, totalPhotosCount: num
   if (values.socialContact.trim().length > 120) return 'Contact/username must be 120 characters or fewer.';
   if (totalPhotosCount > 3) return 'Maximum 3 product photos allowed per order.';
   if (values.notes.length > 1000) return 'Special notes must be 1000 characters or fewer.';
+  if (values.dueDate.trim().length > 40) return 'Ready-by date must be 40 characters or fewer.';
   if (values.totalAmount.trim().length > 60) return 'Total amount must be 60 characters or fewer.';
   if (values.paidAmount.trim().length > 60) return 'Paid amount must be 60 characters or fewer.';
   if (values.remainingAmount.trim().length > 60) return 'Remaining amount must be 60 characters or fewer.';
@@ -241,6 +319,12 @@ export function validateOrderForm(values: OrderFormValues, totalPhotosCount: num
     const item = values.items[i];
     if (item.productName.trim().length > 160) {
       return `Piece #${i + 1} name must be 160 characters or fewer.`;
+    }
+    if (item.part.trim().length > 80) {
+      return `Piece #${i + 1} part must be 80 characters or fewer.`;
+    }
+    if (item.patchwork.trim().length > 80) {
+      return `Piece #${i + 1} patchwork must be 80 characters or fewer.`;
     }
     if (item.size.trim().length > 60) {
       return `Piece #${i + 1} size must be 60 characters or fewer.`;
@@ -400,6 +484,7 @@ export async function createOrder(
   const trimmedTotal = values.totalAmount.trim();
   const trimmedPaid = values.paidAmount.trim();
   const trimmedRemaining = values.remainingAmount.trim();
+  const trimmedDueDate = values.dueDate.trim().slice(0, 40);
   const orderStatus: OrderStatus = values.status || 'NEW';
   const activeStatus = isStockActiveStatus(orderStatus);
 
@@ -488,6 +573,8 @@ export async function createOrder(
         platform: '',
         socialContact: values.socialContact.trim(),
         productName: summary.productName,
+        part: summary.part,
+        patchwork: summary.patchwork,
         photos: photoUrls,
         photoPaths,
         size: summary.size,
@@ -501,6 +588,7 @@ export async function createOrder(
         paidAmount: trimmedPaid,
         remainingAmount: trimmedRemaining,
         status: orderStatus,
+        dueDate: trimmedDueDate,
         inventoryItemId: summary.inventoryItemId,
         orderQuantity: summary.orderQuantity,
         stockDeducted: anyStockDeducted,
@@ -521,6 +609,8 @@ export async function createOrder(
       platform: '',
       socialContact: values.socialContact.trim(),
       productName: summary.productName,
+      part: summary.part,
+      patchwork: summary.patchwork,
       photos: photoUrls,
       photoPaths,
       size: summary.size,
@@ -534,6 +624,7 @@ export async function createOrder(
       paidAmount: trimmedPaid,
       remainingAmount: trimmedRemaining,
       status: orderStatus,
+      dueDate: trimmedDueDate,
       inventoryItemId: summary.inventoryItemId,
       orderQuantity: summary.orderQuantity,
       stockDeducted: anyStockDeducted,
@@ -612,6 +703,7 @@ export async function updateOrder(
   const nextNeededMap = nextActive ? aggregateStockQty(finalItems, false) : new Map<string, number>();
   const summary = summarizeLineItems(finalItems);
   const anyStockDeducted = finalItems.some((item) => item.stockDeducted);
+  const trimmedDueDate = values.dueDate.trim().slice(0, 40);
 
   try {
     await runTransaction(db, async (tx) => {
@@ -674,6 +766,8 @@ export async function updateOrder(
         platform: existingOrder.platform ?? '',
         socialContact: values.socialContact.trim(),
         productName: summary.productName,
+        part: summary.part,
+        patchwork: summary.patchwork,
         photos: finalPhotos,
         photoPaths: finalPhotoPaths,
         size: summary.size,
@@ -687,6 +781,7 @@ export async function updateOrder(
         paidAmount: values.paidAmount.trim(),
         remainingAmount: values.remainingAmount.trim(),
         status: values.status,
+        dueDate: trimmedDueDate,
         inventoryItemId: summary.inventoryItemId,
         orderQuantity: summary.orderQuantity,
         stockDeducted: anyStockDeducted,
@@ -716,6 +811,19 @@ export async function updateOrder(
     if (cleanupTargets.length > 0) {
       void deleteStoragePaths(cleanupTargets);
     }
+  }
+}
+
+export async function updateOrderDueDate(orderId: string, dueDate: string): Promise<void> {
+  const trimmed = dueDate.trim().slice(0, 40);
+  const orderRef = doc(db, 'orders', orderId);
+  try {
+    await updateDoc(orderRef, {
+      dueDate: trimmed,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
   }
 }
 
