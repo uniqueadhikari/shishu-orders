@@ -10,9 +10,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
-import { OWNER_EMAIL, db } from '../firebase/config';
+import { MAX_ADMIN_EMAILS, OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
 import type {
   FabricFormValues,
@@ -127,16 +126,11 @@ export function validateFabricForm(values: FabricFormValues): string | null {
 }
 
 export function subscribeToFabrics(
-  userEmail: string,
+  _userEmail: string,
   onData: (fabrics: FabricItem[]) => void,
   onError: (error: unknown) => void
 ): () => void {
-  const normalized = userEmail.trim().toLowerCase();
-  const isOwner = normalized === OWNER_EMAIL;
-
-  const q = isOwner
-    ? query(collection(db, 'fabrics'), orderBy('updatedAt', 'desc'))
-    : query(collection(db, 'fabrics'), where('teamEmails', 'array-contains', normalized));
+  const q = query(collection(db, 'fabrics'), orderBy('updatedAt', 'desc'));
 
   return onSnapshot(
     q,
@@ -268,11 +262,18 @@ export async function updateFabricItem(
 
   if (newPhotoInput) {
     const compressed = 'blob' in newPhotoInput ? newPhotoInput : await compressImageToTarget(newPhotoInput);
+    const uploaderEmails = Array.from(
+      new Set([
+        OWNER_EMAIL,
+        ...existingItem.teamEmails.map((e) => e.trim().toLowerCase()).filter(Boolean),
+        ...(user.email ? [user.email.trim().toLowerCase()] : []),
+      ])
+    ).slice(0, MAX_ADMIN_EMAILS);
     const uploaded = await uploadPreparedOrderPhotos(
       `fab_${existingItem.id}`,
       [compressed],
       user,
-      existingItem.teamEmails
+      uploaderEmails
     );
     if (uploaded[0]) {
       finalPhotoUrl = uploaded[0].url;

@@ -15,9 +15,9 @@
         "orderNumber": {
           "type": "string",
           "description": "Auto-generated sequential order number (e.g., SH-2026-0001)",
-          "minLength": 12,
-          "maxLength": 20,
-          "pattern": "^SH-[0-9]{4}-[0-9]{4,8}$"
+          "minLength": 10,
+          "maxLength": 24,
+          "pattern": "^SH-[0-9]{4}-[0-9]{1,8}$"
         },
         "customerName": {
           "type": "string",
@@ -148,7 +148,7 @@
         },
         "teamEmails": {
           "type": "array",
-          "description": "Authorized team emails permitted to view and manage this order"
+          "description": "Authorized admin emails snapshot (up to 20)"
         },
         "inventoryItemId": {
           "type": "string",
@@ -167,6 +167,41 @@
         "items": {
           "type": "array",
           "description": "Optional list of up to 15 piece line items included in a multi-piece order"
+        },
+        "dueDate": {
+          "type": "string",
+          "description": "Optional legacy ready-by date string",
+          "maxLength": 40
+        },
+        "readyByDate": {
+          "type": "string",
+          "description": "Optional legacy ready-by date string",
+          "maxLength": 40
+        },
+        "part": {
+          "type": "string",
+          "description": "Optional legacy garment part label",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional legacy garment category label",
+          "maxLength": 80
+        },
+        "patchwork": {
+          "type": "string",
+          "description": "Optional legacy patchwork/design label",
+          "maxLength": 80
+        },
+        "ageGroup": {
+          "type": "string",
+          "description": "Optional legacy age group label",
+          "maxLength": 80
+        },
+        "design": {
+          "type": "string",
+          "description": "Optional legacy design label",
+          "maxLength": 80
         }
       },
       "required": [
@@ -313,7 +348,7 @@
         },
         "partnerEmails": {
           "type": "array",
-          "description": "List of verified partner emails granted private access"
+          "description": "Admin List of up to 20 verified Google emails granted full studio access"
         },
         "updatedAt": {
           "type": "string",
@@ -418,7 +453,37 @@
         },
         "teamEmails": {
           "type": "array",
-          "description": "Authorized team emails"
+          "description": "Authorized admin emails snapshot (up to 20)"
+        },
+        "part": {
+          "type": "string",
+          "description": "Optional legacy garment part label",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional legacy garment category label",
+          "maxLength": 80
+        },
+        "patchwork": {
+          "type": "string",
+          "description": "Optional legacy patchwork/design label",
+          "maxLength": 80
+        },
+        "ageGroup": {
+          "type": "string",
+          "description": "Optional legacy age group label",
+          "maxLength": 80
+        },
+        "design": {
+          "type": "string",
+          "description": "Optional legacy design label",
+          "maxLength": 80
+        },
+        "fabricId": {
+          "type": "string",
+          "description": "Optional legacy linked fabric ID",
+          "maxLength": 128
         }
       },
       "required": [

@@ -8,9 +8,8 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  where,
 } from 'firebase/firestore';
-import { OWNER_EMAIL, db } from '../firebase/config';
+import { MAX_ADMIN_EMAILS, OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
 import type {
   FabricItem,
@@ -272,22 +271,18 @@ export function buildTeamEmails(settings: StoreSettings, currentUserEmail: strin
     if (normalized) set.add(normalized);
   }
   if (currentUserEmail) {
-    set.add(currentUserEmail.trim().toLowerCase());
+    const normalizedCurrent = currentUserEmail.trim().toLowerCase();
+    if (normalizedCurrent) set.add(normalizedCurrent);
   }
-  return Array.from(set).slice(0, 5);
+  return Array.from(set).slice(0, MAX_ADMIN_EMAILS);
 }
 
 export function subscribeToOrders(
-  userEmail: string,
+  _userEmail: string,
   onData: (orders: Order[]) => void,
   onError: (error: unknown) => void
 ): () => void {
-  const normalized = userEmail.trim().toLowerCase();
-  const isOwner = normalized === OWNER_EMAIL;
-
-  const q = isOwner
-    ? query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
-    : query(collection(db, 'orders'), where('teamEmails', 'array-contains', normalized));
+  const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'));
 
   return onSnapshot(
     q,
@@ -585,11 +580,18 @@ export async function updateOrder(
   if (newPhotos.length > 0) {
     onStage?.('Uploading photos...');
     const prepared = await ensureCompressedPhotos(newPhotos);
+    const uploaderEmails = Array.from(
+      new Set([
+        OWNER_EMAIL,
+        ...existingOrder.teamEmails.map((e) => e.trim().toLowerCase()).filter(Boolean),
+        ...(user.email ? [user.email.trim().toLowerCase()] : []),
+      ])
+    ).slice(0, MAX_ADMIN_EMAILS);
     newlyUploaded = await uploadPreparedOrderPhotos(
       existingOrder.id,
       prepared,
       user,
-      existingOrder.teamEmails
+      uploaderEmails
     );
   }
 

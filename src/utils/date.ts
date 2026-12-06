@@ -1,4 +1,4 @@
-import type { DateRangePreset } from '../types/order';
+import type { DateRangePreset, OrderStatus } from '../types/order';
 
 export function startOfDay(date: Date): Date {
   const d = new Date(date);
@@ -135,3 +135,55 @@ export function isDateKeyInRange(
   if (endKey && key > endKey) return false;
   return true;
 }
+
+export type DueDateUrgency = 'overdue' | 'today' | 'upcoming' | 'none';
+
+export function isValidDateKey(value: string | undefined | null): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? '').trim());
+}
+
+export function addDaysToTodayKey(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return toLocalDateKey(d);
+}
+
+export function isActiveStitchingStatus(status?: OrderStatus): boolean {
+  return (
+    status === 'NEW' ||
+    status === 'CONFIRMED' ||
+    status === 'PROCESSING' ||
+    status === 'READY'
+  );
+}
+
+export function getDueDateUrgency(
+  dueDate: string | undefined | null,
+  status?: OrderStatus
+): DueDateUrgency {
+  const key = String(dueDate ?? '').trim();
+  if (!isValidDateKey(key)) return 'none';
+  if (status && !isActiveStitchingStatus(status)) return 'none';
+  const todayKey = toLocalDateKey(new Date());
+  if (key < todayKey) return 'overdue';
+  if (key === todayKey) return 'today';
+  return 'upcoming';
+}
+
+export function formatDueDateLabel(dueDate: string | undefined | null): string {
+  const key = String(dueDate ?? '').trim();
+  if (!isValidDateKey(key)) return '';
+  const now = new Date();
+  const todayKey = toLocalDateKey(now);
+  if (key === todayKey) return 'Today';
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  if (key === toLocalDateKey(tomorrow)) return 'Tomorrow';
+  const parsed = new Date(`${key}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return key;
+  if (parsed.getFullYear() === now.getFullYear()) {
+    return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  return formatShortDate(parsed);
+}
+

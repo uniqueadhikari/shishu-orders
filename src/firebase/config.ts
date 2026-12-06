@@ -5,6 +5,17 @@ import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const OWNER_EMAIL = 'girimerina469@gmail.com';
+export const MAX_ADMIN_EMAILS = 20;
+
+export function isAuthorizedAdminEmail(
+  email: string | null | undefined,
+  partnerEmails: readonly string[] = []
+): boolean {
+  const normalized = email?.trim().toLowerCase() ?? '';
+  if (!normalized) return false;
+  if (normalized === OWNER_EMAIL) return true;
+  return partnerEmails.some((entry) => entry.trim().toLowerCase() === normalized);
+}
 
 const app = initializeApp(firebaseConfig);
 

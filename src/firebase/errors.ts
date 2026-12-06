@@ -57,7 +57,7 @@ export function getUserFriendlyError(error: unknown, fallback = 'Something went 
   const raw = error instanceof Error ? error.message : String(error);
 
   if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'Access denied. Only authorized Shishu.clo accounts can perform this action.';
+    return 'Access denied. Only verified emails on the Shishu.clo Admin List can access or modify records.';
   }
   if (raw.includes('Quota exceeded')) {
     return 'Daily database quota exceeded. Please try again tomorrow or upgrade your Firebase plan.';
@@ -69,7 +69,7 @@ export function getUserFriendlyError(error: unknown, fallback = 'Something went 
     return 'Stock or order changed while saving. Please try again.';
   }
   if (raw.includes('storage/unauthorized')) {
-    return 'Photo upload denied. Ensure your Firebase Storage rules allow authorized Shishu.clo users.';
+    return 'Photo upload denied. Ensure your email is on the Shishu.clo Admin List and Storage rules are updated.';
   }
   if (raw.includes('storage/')) {
     return 'Could not upload photo right now. Please check your connection and try again.';
@@ -84,7 +84,7 @@ export function getUserFriendlyError(error: unknown, fallback = 'Something went 
     try {
       const parsed = JSON.parse(raw) as FirestoreErrorInfo;
       if (parsed.error.includes('Missing or insufficient permissions')) {
-        return 'Access denied. Only authorized Shishu.clo accounts can perform this action.';
+        return 'Access denied. Only verified emails on the Shishu.clo Admin List can access or modify records.';
       }
     } catch {
       // ignore JSON parse failure

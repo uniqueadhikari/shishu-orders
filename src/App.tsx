@@ -11,7 +11,7 @@ import { OrdersPage } from './components/OrdersPage';
 import { PrivateAccessGate } from './components/PrivateAccessGate';
 import { SettingsPage } from './components/SettingsPage';
 import { ToastContainer, type ToastMessage } from './components/Toast';
-import { OWNER_EMAIL, auth } from './firebase/config';
+import { auth, isAuthorizedAdminEmail } from './firebase/config';
 import { getUserFriendlyError } from './firebase/errors';
 import { subscribeToCashFlow } from './services/cashflow';
 import { getFabricStockState, subscribeToFabrics } from './services/fabrics';
@@ -101,11 +101,7 @@ function AppShell() {
       (nextSettings) => {
         setSettings(nextSettings);
         setSettingsLoaded(true);
-        const isOwner = email === OWNER_EMAIL;
-        const isPartner = nextSettings.partnerEmails.some(
-          (p) => p.trim().toLowerCase() === email
-        );
-        setAccessDenied(!isOwner && !isPartner);
+        setAccessDenied(!isAuthorizedAdminEmail(email, nextSettings.partnerEmails));
       },
       (err) => {
         const msg = err instanceof Error ? err.message : String(err);

@@ -10,6 +10,7 @@ import {
   Plus,
   Scissors,
   Search,
+  Shirt,
   Trash2,
   X,
 } from 'lucide-react';
@@ -45,9 +46,15 @@ import type {
 } from '../types/order';
 import { downloadFabricsCsv } from '../utils/csv';
 import { formatShortDate, toLocalDateKey } from '../utils/date';
-import { formatAmountDisplay, parseAmountNumber } from '../utils/payment';
+import {
+  STUDIO_COLORS,
+  formatAmountDisplay,
+  mergePresetAndLearnedOptions,
+  parseAmountNumber,
+} from '../utils/payment';
 import { OrderPhoto } from './OrderPhoto';
 import { type CatalogPhotoOption, type PhotoItem, PhotoUploader } from './PhotoUploader';
+import { StitchFromFabricModal } from './StitchFromFabricModal';
 
 interface FabricsTabProps {
   fabrics: FabricItem[];
@@ -116,6 +123,9 @@ export function FabricsTab({
   const [deleteTarget, setDeleteTarget] = useState<FabricItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Stitch-from-fabric modal
+  const [stitchTarget, setStitchTarget] = useState<FabricItem | null>(null);
+
   const blobUrlsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const blobs = blobUrlsRef.current;
@@ -130,7 +140,9 @@ export function FabricsTab({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== 'Escape') return;
-      if (deleteTarget && !deleting) {
+      if (stitchTarget) {
+        setStitchTarget(null);
+      } else if (deleteTarget && !deleting) {
         setDeleteTarget(null);
       } else if (adjustTarget && !adjustBusy) {
         setAdjustTarget(null);
@@ -138,11 +150,11 @@ export function FabricsTab({
         setModalOpen(false);
       }
     }
-    if (modalOpen || adjustTarget || deleteTarget) {
+    if (modalOpen || adjustTarget || deleteTarget || stitchTarget) {
       window.addEventListener('keydown', onKeyDown);
       return () => window.removeEventListener('keydown', onKeyDown);
     }
-  }, [modalOpen, modalSubmitting, adjustTarget, adjustBusy, deleteTarget, deleting]);
+  }, [modalOpen, modalSubmitting, adjustTarget, adjustBusy, deleteTarget, deleting, stitchTarget]);
 
   const summary = useMemo(() => {
     let totalMeters = 0;
@@ -218,6 +230,39 @@ export function FabricsTab({
       return true;
     });
   }, [fabrics, search, stockFilter, typeFilter, colorFilter]);
+
+  const knownColors = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of fabrics) {
+      if (f.color.trim()) set.add(f.color.trim());
+    }
+    for (const item of inventory) {
+      if (item.color.trim()) set.add(item.color.trim());
+    }
+    for (const ord of orders) {
+      if (ord.color.trim()) set.add(ord.color.trim());
+    }
+    return mergePresetAndLearnedOptions(STUDIO_COLORS, Array.from(set));
+  }, [fabrics, inventory, orders]);
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    stockFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    colorFilter !== 'ALL';
+
+  const filteredSummary = useMemo(() => {
+    let meters = 0;
+    let yards = 0;
+    for (const fab of filteredFabrics) {
+      if (fab.unit === 'yards') yards += fab.meters;
+      else meters += fab.meters;
+    }
+    return {
+      meters: roundFabricMeters(meters),
+      yards: roundFabricMeters(yards),
+    };
+  }, [filteredFabrics]);
 
   const catalogPhotos = useMemo(
     () => buildCatalogPhotoOptions(inventory, orders, fabrics),
@@ -842,6 +887,30 @@ export function FabricsTab({
             </select>
           )}
         </div>
+
+        {fabrics.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#5C5852]">
+            <p className="font-mono tabular-nums">
+              Showing <span className="font-semibold text-[#121211]">{filteredFabrics.length}</span>{' '}
+              {filteredFabrics.length === 1 ? 'fabric' : 'fabrics'} · {filteredSummary.meters} m
+              {filteredSummary.yards > 0 ? ` + ${filteredSummary.yards} yd` : ''}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStockFilter('ALL');
+                  setTypeFilter('ALL');
+                  setColorFilter('ALL');
+                }}
+                className="font-medium text-[#121211] underline underline-offset-2 hover:opacity-75 cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {pageError && (
@@ -991,11 +1060,21 @@ export function FabricsTab({
                             <button
                               type="button"
                               disabled={fab.meters <= 0}
-                              onClick={() => openAdjustModal(fab, 'cut')}
+                              onClick={() => setStitchTarget(fab)}
+                              title="Cut fabric meters and add stitched pieces to Pieces Stock"
                               className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#121211] text-[#F7F5F0] hover:bg-[#272624] disabled:opacity-35 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                             >
+                              <Shirt className="w-3.5 h-3.5" />
+                              <span>Stitch</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={fab.meters <= 0}
+                              onClick={() => openAdjustModal(fab, 'cut')}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white hover:bg-[#F7F5F0] disabled:opacity-35 text-xs font-medium text-[#121211] inline-flex items-center gap-1.5 cursor-pointer"
+                            >
                               <Scissors className="w-3.5 h-3.5" />
-                              <span>Use / Cut</span>
+                              <span>Cut</span>
                             </button>
                             <button
                               type="button"
@@ -1125,8 +1204,17 @@ export function FabricsTab({
                       <button
                         type="button"
                         disabled={fab.meters <= 0}
-                        onClick={() => openAdjustModal(fab, 'cut')}
+                        onClick={() => setStitchTarget(fab)}
                         className="min-h-[40px] px-3 py-2 rounded-xl bg-[#121211] text-[#F7F5F0] disabled:opacity-35 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Shirt className="w-3.5 h-3.5" />
+                        <span>Stitch</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={fab.meters <= 0}
+                        onClick={() => openAdjustModal(fab, 'cut')}
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#DDD8CE] bg-white text-[#121211] disabled:opacity-35 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Scissors className="w-3.5 h-3.5" />
                         <span>Cut</span>
@@ -1249,11 +1337,17 @@ export function FabricsTab({
                   id="fabColor"
                   type="text"
                   maxLength={60}
+                  list="fabric-color-presets"
                   value={formValues.color}
                   onChange={(e) => setFormValues((v) => ({ ...v, color: e.target.value }))}
                   placeholder="e.g. Green, Ivory, Crimson"
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
                 />
+                <datalist id="fabric-color-presets">
+                  {knownColors.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
               </div>
             </div>
 
@@ -1695,6 +1789,18 @@ export function FabricsTab({
           </div>
         </div>
       )}
+
+      <StitchFromFabricModal
+        open={Boolean(stitchTarget)}
+        fabrics={fabrics}
+        initialFabric={stitchTarget}
+        inventory={inventory}
+        orders={orders}
+        settings={settings}
+        user={user}
+        onClose={() => setStitchTarget(null)}
+        onSuccess={(summaryMsg) => onNotify?.(summaryMsg)}
+      />
     </div>
   );
 }

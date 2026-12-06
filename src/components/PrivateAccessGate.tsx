@@ -74,11 +74,11 @@ export function PrivateAccessGate({ mode, signedInEmail }: PrivateAccessGateProp
             <div className="flex items-start gap-3 p-4 rounded-xl bg-rose-50/90 border border-rose-200 text-rose-900">
               <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-rose-700" />
               <div className="text-sm leading-relaxed">
-                <p className="font-semibold">Private Workspace Access Only</p>
+                <p className="font-semibold">Admin Access Only</p>
                 <p className="mt-1 text-rose-800">
                   The account{' '}
                   <span className="font-medium break-all">{signedInEmail || 'signed in'}</span> is
-                  not authorized to access Shishu.clo orders.
+                  not on the Shishu.clo Admin List and is restricted from accessing this workspace.
                 </p>
               </div>
             </div>
@@ -114,11 +114,11 @@ export function PrivateAccessGate({ mode, signedInEmail }: PrivateAccessGateProp
             <div className="text-center space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C5852]">
                 <Lock className="w-3.5 h-3.5 text-[#8C877E]" />
-                <span>Two-Person Private Studio</span>
+                <span>Private Admin Studio</span>
               </div>
               <p className="text-sm text-[#5C5852] leading-relaxed">
-                Sign in with an authorized Shishu.clo Google account to manage orders, piece photos,
-                and studio reports.
+                Sign in with an email listed on the Shishu.clo Admin List to manage orders,
+                inventory, fabrics, and cash flow.
               </p>
             </div>
 
@@ -144,7 +144,7 @@ export function PrivateAccessGate({ mode, signedInEmail }: PrivateAccessGateProp
             </button>
 
             <p className="text-center text-xs text-[#8C877E]">
-              Restricted to authorized Shishu.clo team accounts.
+              Restricted strictly to emails on the Shishu.clo Admin List.
             </p>
           </div>
         )}

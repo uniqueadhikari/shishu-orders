@@ -8,7 +8,7 @@ import {
   setDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { OWNER_EMAIL, db } from '../firebase/config';
+import { MAX_ADMIN_EMAILS, OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
 import type { Order, StoreSettings } from '../types/order';
 import { DEFAULT_STORE_SETTINGS } from '../utils/payment';
@@ -97,17 +97,21 @@ export async function saveStoreSettings(
 
   for (const email of cleanedPartners) {
     if (email.length > 120 || !emailPattern.test(email)) {
-      throw new Error('Please enter a valid partner Google email address.');
+      throw new Error(`"${email}" is not a valid Google email address.`);
     }
   }
 
-  const normalizedPartners = Array.from(new Set(cleanedPartners)).slice(0, 5);
+  const uniquePartners = Array.from(new Set(cleanedPartners));
+  if (uniquePartners.length > MAX_ADMIN_EMAILS) {
+    throw new Error(`You can list up to ${MAX_ADMIN_EMAILS} additional admin emails.`);
+  }
+  const normalizedPartners = uniquePartners.slice(0, MAX_ADMIN_EMAILS);
 
   const settingsRef = doc(db, 'settings', 'store');
   try {
     await setDoc(settingsRef, {
-      brandName: next.brandName.trim(),
-      currency: next.currency.trim(),
+      brandName: trimmedBrand,
+      currency: trimmedCurrency,
       insideValleyRate: next.insideValleyRate,
       outsideValleyRate: next.outsideValleyRate,
       otherRate: next.otherRate,
@@ -119,70 +123,68 @@ export async function saveStoreSettings(
     handleFirestoreError(error, OperationType.WRITE, 'settings/store');
   }
 
-  // Sync teamEmails across orders, inventory, fabrics, cashflow, and active year counters so partner gets instant access
-  if (user.email?.toLowerCase() === OWNER_EMAIL) {
-    const teamEmails = Array.from(new Set([OWNER_EMAIL, ...normalizedPartners])).slice(0, 5);
-    try {
-      const refsToUpdate: ReturnType<typeof doc>[] = [];
+  // Keep teamEmails synced across records up to MAX_ADMIN_EMAILS
+  const teamEmails = Array.from(new Set([OWNER_EMAIL, ...normalizedPartners])).slice(0, MAX_ADMIN_EMAILS);
+  try {
+    const refsToUpdate: ReturnType<typeof doc>[] = [];
 
-      for (const order of orders) {
-        const same =
-          order.teamEmails.length === teamEmails.length &&
-          teamEmails.every((email) => order.teamEmails.includes(email));
-        if (!same) {
-          refsToUpdate.push(doc(db, 'orders', order.id));
-        }
+    for (const order of orders) {
+      const same =
+        order.teamEmails.length === teamEmails.length &&
+        teamEmails.every((email) => order.teamEmails.includes(email));
+      if (!same) {
+        refsToUpdate.push(doc(db, 'orders', order.id));
       }
-
-      for (const item of inventoryItems) {
-        const same =
-          item.teamEmails.length === teamEmails.length &&
-          teamEmails.every((email) => item.teamEmails.includes(email));
-        if (!same) {
-          refsToUpdate.push(doc(db, 'inventory', item.id));
-        }
-      }
-
-      for (const fab of fabricItems) {
-        const same =
-          fab.teamEmails.length === teamEmails.length &&
-          teamEmails.every((email) => fab.teamEmails.includes(email));
-        if (!same) {
-          refsToUpdate.push(doc(db, 'fabrics', fab.id));
-        }
-      }
-
-      for (const cf of cashFlowEntries) {
-        const same =
-          cf.teamEmails.length === teamEmails.length &&
-          teamEmails.every((email) => cf.teamEmails.includes(email));
-        if (!same) {
-          refsToUpdate.push(doc(db, 'cashflow', cf.id));
-        }
-      }
-
-      const currentYear = new Date().getFullYear();
-      for (const yr of [currentYear, currentYear + 1]) {
-        const counterRef = doc(db, 'counters', String(yr));
-        const counterSnap = await getDoc(counterRef);
-        if (counterSnap.exists()) {
-          refsToUpdate.push(counterRef);
-        }
-      }
-
-      for (let i = 0; i < refsToUpdate.length; i += 450) {
-        const chunk = refsToUpdate.slice(i, i + 450);
-        const batch = writeBatch(db);
-        for (const ref of chunk) {
-          batch.update(ref, {
-            teamEmails,
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await batch.commit();
-      }
-    } catch (err) {
-      console.warn('Could not sync teamEmails across historical records:', err);
     }
+
+    for (const item of inventoryItems) {
+      const same =
+        item.teamEmails.length === teamEmails.length &&
+        teamEmails.every((email) => item.teamEmails.includes(email));
+      if (!same) {
+        refsToUpdate.push(doc(db, 'inventory', item.id));
+      }
+    }
+
+    for (const fab of fabricItems) {
+      const same =
+        fab.teamEmails.length === teamEmails.length &&
+        teamEmails.every((email) => fab.teamEmails.includes(email));
+      if (!same) {
+        refsToUpdate.push(doc(db, 'fabrics', fab.id));
+      }
+    }
+
+    for (const cf of cashFlowEntries) {
+      const same =
+        cf.teamEmails.length === teamEmails.length &&
+        teamEmails.every((email) => cf.teamEmails.includes(email));
+      if (!same) {
+        refsToUpdate.push(doc(db, 'cashflow', cf.id));
+      }
+    }
+
+    const currentYear = new Date().getFullYear();
+    for (const yr of [currentYear, currentYear + 1]) {
+      const counterRef = doc(db, 'counters', String(yr));
+      const counterSnap = await getDoc(counterRef);
+      if (counterSnap.exists()) {
+        refsToUpdate.push(counterRef);
+      }
+    }
+
+    for (let i = 0; i < refsToUpdate.length; i += 450) {
+      const chunk = refsToUpdate.slice(i, i + 450);
+      const batch = writeBatch(db);
+      for (const ref of chunk) {
+        batch.update(ref, {
+          teamEmails,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Could not sync teamEmails across historical records:', err);
   }
 }

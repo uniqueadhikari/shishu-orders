@@ -10,7 +10,6 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import { OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
@@ -116,16 +115,11 @@ export function validateCashFlowForm(values: CashFlowFormValues): string | null 
 }
 
 export function subscribeToCashFlow(
-  userEmail: string,
+  _userEmail: string,
   onData: (entries: CashFlowEntry[]) => void,
   onError: (error: unknown) => void
 ): () => void {
-  const normalized = userEmail.trim().toLowerCase();
-  const isOwner = normalized === OWNER_EMAIL;
-
-  const q = isOwner
-    ? query(collection(db, 'cashflow'), orderBy('entryDate', 'desc'))
-    : query(collection(db, 'cashflow'), where('teamEmails', 'array-contains', normalized));
+  const q = query(collection(db, 'cashflow'), orderBy('entryDate', 'desc'));
 
   return onSnapshot(
     q,

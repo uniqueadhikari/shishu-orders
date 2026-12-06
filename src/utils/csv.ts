@@ -1,6 +1,11 @@
-import { getOrderLineItems } from '../services/orders';
+import {
+  getCombinedInventorySizeLabel,
+  getEffectiveInventoryPart,
+} from '../services/inventory';
+import { getOrderEffectivePart, getOrderEffectiveSizeAge, getOrderLineItems } from '../services/orders';
 import type { CashFlowEntry, FabricItem, InventoryItem, Order } from '../types/order';
 import { formatDateTime, toLocalDateKey } from './date';
+import { getEffectivePartLabel, getEffectiveSizeAge } from './payment';
 
 function escapeCsvCell(value: string | number): string {
   const str = String(value ?? '');
@@ -15,12 +20,15 @@ export function buildOrdersCsv(orders: Order[]): string {
   const headers = [
     'Order number',
     'Date',
+    'Ready by',
     'Customer',
     'Phone',
     'Contact',
     'Product',
+    'Part',
+    'Patchwork / Design',
     'Color',
-    'Size',
+    'Size / Age',
     'Qty',
     'Total',
     'Paid',
@@ -35,7 +43,11 @@ export function buildOrdersCsv(orders: Order[]): string {
       lineItems.length > 1
         ? lineItems
             .map((item) => {
-              const specs = [item.color, item.size].filter(Boolean).join('/');
+              const part = getEffectivePartLabel(item.part, item.category);
+              const sizeAge = getEffectiveSizeAge(item.size, item.ageGroup);
+              const specs = [part, item.patchwork, item.color, sizeAge]
+                .filter(Boolean)
+                .join(' / ');
               return `${item.productName || 'Piece'}${specs ? ` (${specs})` : ''} ×${item.quantity}`;
             })
             .join('; ')
@@ -48,12 +60,15 @@ export function buildOrdersCsv(orders: Order[]): string {
     return [
       order.orderNumber,
       formatDateTime(order.createdAt),
+      order.dueDate,
       order.customerName,
       order.phone,
       order.socialContact,
       productCell,
+      getOrderEffectivePart(order),
+      order.patchwork,
       order.color,
-      order.size,
+      getOrderEffectiveSizeAge(order),
       totalQty,
       order.totalAmount,
       order.paidAmount,
@@ -87,9 +102,11 @@ export function downloadOrdersCsv(orders: Order[], filenamePrefix = 'shishu-clo-
 
 export function downloadInventoryCsv(items: InventoryItem[], filenamePrefix = 'shishu-clo-stock'): void {
   const headers = [
+    'Part',
+    'Patchwork / Design',
     'Piece Name',
     'Color',
-    'Size',
+    'Size / Age',
     'Quantity',
     'Low Stock Alert',
     'Default Price',
@@ -98,9 +115,11 @@ export function downloadInventoryCsv(items: InventoryItem[], filenamePrefix = 's
   ];
 
   const rows = items.map((item) => [
+    getEffectiveInventoryPart(item),
+    item.patchwork,
     item.pieceName,
     item.color,
-    item.size,
+    getCombinedInventorySizeLabel(item),
     item.quantity,
     item.lowStockThreshold,
     item.unitPrice,

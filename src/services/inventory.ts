@@ -10,9 +10,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
-import { OWNER_EMAIL, db } from '../firebase/config';
+import { MAX_ADMIN_EMAILS, OWNER_EMAIL, db } from '../firebase/config';
 import { OperationType, handleFirestoreError } from '../firebase/errors';
 import type { FabricItem, InventoryFormValues, InventoryItem, Order, StoreSettings } from '../types/order';
 import { buildTeamEmails, type NewPhotoInput } from './orders';
@@ -83,16 +82,11 @@ export function validateInventoryForm(values: InventoryFormValues): string | nul
 }
 
 export function subscribeToInventory(
-  userEmail: string,
+  _userEmail: string,
   onData: (items: InventoryItem[]) => void,
   onError: (error: unknown) => void
 ): () => void {
-  const normalized = userEmail.trim().toLowerCase();
-  const isOwner = normalized === OWNER_EMAIL;
-
-  const q = isOwner
-    ? query(collection(db, 'inventory'), orderBy('updatedAt', 'desc'))
-    : query(collection(db, 'inventory'), where('teamEmails', 'array-contains', normalized));
+  const q = query(collection(db, 'inventory'), orderBy('updatedAt', 'desc'));
 
   return onSnapshot(
     q,
@@ -220,11 +214,18 @@ export async function updateInventoryItem(
 
   if (newPhotoInput) {
     const compressed = 'blob' in newPhotoInput ? newPhotoInput : await compressImageToTarget(newPhotoInput);
+    const uploaderEmails = Array.from(
+      new Set([
+        OWNER_EMAIL,
+        ...existingItem.teamEmails.map((e) => e.trim().toLowerCase()).filter(Boolean),
+        ...(user.email ? [user.email.trim().toLowerCase()] : []),
+      ])
+    ).slice(0, MAX_ADMIN_EMAILS);
     const uploaded = await uploadPreparedOrderPhotos(
       `inv_${existingItem.id}`,
       [compressed],
       user,
-      existingItem.teamEmails
+      uploaderEmails
     );
     if (uploaded[0]) {
       finalPhotoUrl = uploaded[0].url;
