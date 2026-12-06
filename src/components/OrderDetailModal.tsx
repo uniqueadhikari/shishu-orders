@@ -14,17 +14,23 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { getUserFriendlyError } from '../firebase/errors';
+import { getCombinedInventorySizeLabel, getEffectiveInventoryPart } from '../services/inventory';
 import {
   deleteOrder,
+  getOrderEffectivePart,
+  getOrderEffectiveSizeAge,
   getOrderLineItems,
   markOrderPaidAndComplete,
+  updateOrderDueDate,
   updateOrderStatus,
 } from '../services/orders';
 import type { FabricItem, InventoryItem, Order, OrderStatus, StoreSettings } from '../types/order';
-import { formatDateTime } from '../utils/date';
+import { formatDateTime, formatDueDateLabel, getDueDateUrgency } from '../utils/date';
 import {
   PAYMENT_TYPE_LABELS,
   formatAmountDisplay,
+  formatCombinedSizeAge,
+  getEffectivePartLabel,
   hasAmountValue,
   parseAmountNumber,
 } from '../utils/payment';
@@ -68,6 +74,7 @@ export function OrderDetailModal({
 }: OrderDetailModalProps) {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [dueSaving, setDueSaving] = useState(false);
   const [settlingPaid, setSettlingPaid] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -124,6 +131,25 @@ export function OrderDetailModal({
     order.status !== 'CANCELLED' &&
     order.status !== 'RETURNED' &&
     (hasRemainingBalance || order.status !== 'COMPLETED');
+
+  async function handleDueDateChange(nextDueDate: string) {
+    if (nextDueDate.trim() === order.dueDate.trim()) return;
+    setError(null);
+    setDueSaving(true);
+    try {
+      await updateOrderDueDate(order.id, nextDueDate);
+      const label = formatDueDateLabel(nextDueDate);
+      onNotify?.(
+        nextDueDate.trim()
+          ? `${order.orderNumber} ready-by set to ${label}`
+          : `${order.orderNumber} ready-by date cleared`
+      );
+    } catch (err) {
+      setError(getUserFriendlyError(err, 'Could not update ready-by date.'));
+    } finally {
+      setDueSaving(false);
+    }
+  }
 
   async function handleStatusChange(nextStatus: OrderStatus) {
     if (nextStatus === order.status) return;
@@ -192,20 +218,24 @@ export function OrderDetailModal({
 
   async function handleCopyDmSummary() {
     const brand = settings.brandName || 'Shishu.clo';
+    const orderPart = getOrderEffectivePart(order);
+    const orderSizeAge = getOrderEffectiveSizeAge(order);
     const pieceLines =
       lineItems.length > 1
         ? lineItems.map((li, idx) => {
-            const specs = [li.size ? `Size ${li.size}` : '', li.color || '']
+            const specs = [
+              getEffectivePartLabel(li.part, li.category),
+              li.patchwork,
+              formatCombinedSizeAge(li.size, li.ageGroup),
+              li.color || '',
+            ]
               .filter(Boolean)
               .join(' · ');
             return `${idx + 1}. ${li.productName || 'Piece'}${specs ? ` (${specs})` : ''} ×${li.quantity}`;
           })
         : [
             (() => {
-              const pieceDetails = [
-                order.size ? `Size ${order.size}` : '',
-                order.color || '',
-              ]
+              const pieceDetails = [orderPart, order.patchwork, orderSizeAge, order.color || '']
                 .filter(Boolean)
                 .join(' · ');
               if (order.productName) {
@@ -217,10 +247,12 @@ export function OrderDetailModal({
             })(),
           ];
 
+    const dueLabel = formatDueDateLabel(order.dueDate);
     const lines = [
       `Thank you for ordering with ${brand}!`,
       `Order: ${order.orderNumber}`,
       ...pieceLines,
+      dueLabel ? `Ready by: ${dueLabel}` : '',
       hasAmountValue(order.totalAmount)
         ? `Total: ${formatAmountDisplay(order.totalAmount, settings.currency)}`
         : '',
@@ -254,10 +286,11 @@ export function OrderDetailModal({
     }
   }
 
-  const headerTags = [
-    order.size ? `Size ${order.size}` : '',
-    order.color || '',
-  ]
+  const orderPart = getOrderEffectivePart(order);
+  const orderSizeAge = getOrderEffectiveSizeAge(order);
+  const dueUrgency = getDueDateUrgency(order.dueDate, order.status);
+  const dueLabel = formatDueDateLabel(order.dueDate);
+  const headerTags = [orderPart, order.patchwork, orderSizeAge, order.color || '']
     .filter(Boolean)
     .join(' · ');
 
@@ -396,6 +429,50 @@ export function OrderDetailModal({
             );
           })}
         </div>
+
+        <div className="pt-3 mt-3 border-t border-[#ECE9E2] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-[#5C5852]">Ready-by Date</span>
+            {dueLabel && (
+              <span
+                className={`text-xs font-semibold ${
+                  dueUrgency === 'overdue'
+                    ? 'text-rose-700'
+                    : dueUrgency === 'today'
+                      ? 'text-amber-800'
+                      : 'text-[#121211]'
+                }`}
+              >
+                ·{' '}
+                {dueUrgency === 'overdue'
+                  ? `Overdue (${dueLabel})`
+                  : dueUrgency === 'today'
+                    ? 'Due Today'
+                    : dueLabel}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              aria-label="Order ready-by date"
+              disabled={dueSaving}
+              value={order.dueDate}
+              onChange={(e) => void handleDueDateChange(e.target.value)}
+              className="min-h-[36px] px-3 py-1 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-xs font-mono tabular-nums"
+            />
+            {order.dueDate && (
+              <button
+                type="button"
+                disabled={dueSaving}
+                onClick={() => void handleDueDateChange('')}
+                className="text-xs text-[#8C877E] hover:text-[#121211] cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -480,10 +557,18 @@ export function OrderDetailModal({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[#ECE9E2] grid grid-cols-3 gap-4 text-sm">
+            <div className="pt-3 border-t border-[#ECE9E2] grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
               <div>
-                <p className="text-xs text-[#8C877E]">Size</p>
-                <p className="font-medium text-[#121211] mt-0.5">{order.size || '—'}</p>
+                <p className="text-xs text-[#8C877E]">Part</p>
+                <p className="font-medium text-[#121211] mt-0.5">{orderPart || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#8C877E]">Patchwork</p>
+                <p className="font-medium text-[#121211] mt-0.5">{order.patchwork || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-[#8C877E]">Size / Age</p>
+                <p className="font-medium text-[#121211] mt-0.5">{orderSizeAge || '—'}</p>
               </div>
               <div>
                 <p className="text-xs text-[#8C877E]">Color</p>
@@ -519,8 +604,10 @@ export function OrderDetailModal({
                         </p>
                         <p className="text-xs text-[#5C5852] truncate">
                           {[
+                            getEffectivePartLabel(li.part, li.category),
+                            li.patchwork,
                             li.color,
-                            li.size ? `Size ${li.size}` : '',
+                            formatCombinedSizeAge(li.size, li.ageGroup),
                             li.inventoryItemId
                               ? li.stockDeducted
                                 ? 'Stock deducted'
@@ -702,7 +789,12 @@ export function OrderDetailModal({
                           {item.pieceName}
                         </p>
                         <p className="text-xs text-[#5C5852] truncate">
-                          {[item.color || 'No color', item.size ? `Size ${item.size}` : '']
+                          {[
+                            getEffectiveInventoryPart(item),
+                            item.patchwork,
+                            item.color || 'No color',
+                            getCombinedInventorySizeLabel(item),
+                          ]
                             .filter(Boolean)
                             .join(' · ')}
                         </p>

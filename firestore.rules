@@ -69,12 +69,17 @@ service cloud.firestore {
           'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted'
         ])
         && item.keys().hasOnly([
-          'inventoryItemId', 'productName', 'color', 'size', 'quantity', 'unitPrice', 'stockDeducted'
+          'inventoryItemId', 'productName', 'part', 'category', 'patchwork',
+          'color', 'size', 'ageGroup', 'quantity', 'unitPrice', 'stockDeducted'
         ])
         && item.inventoryItemId is string && item.inventoryItemId.size() <= 128
         && item.productName is string && item.productName.size() <= 160
+        && (!('part' in item) || (item.part is string && item.part.size() <= 80))
+        && (!('category' in item) || (item.category is string && item.category.size() <= 80))
+        && (!('patchwork' in item) || (item.patchwork is string && item.patchwork.size() <= 80))
         && item.color is string && item.color.size() <= 60
         && item.size is string && item.size.size() <= 60
+        && (!('ageGroup' in item) || (item.ageGroup is string && item.ageGroup.size() <= 60))
         && item.quantity is number && item.quantity >= 1 && item.quantity <= 10000
         && item.unitPrice is string && item.unitPrice.size() <= 60
         && item.stockDeducted is bool;
@@ -90,9 +95,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'orderNumber', 'customerName', 'phone', 'platform', 'socialContact',
-          'productName', 'photos', 'photoPaths', 'size', 'color', 'notes',
+          'productName', 'part', 'category', 'patchwork', 'photos', 'photoPaths', 'size', 'ageGroup', 'color', 'notes',
           'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
-          'totalAmount', 'paidAmount', 'remainingAmount', 'status',
+          'totalAmount', 'paidAmount', 'remainingAmount', 'status', 'dueDate',
           'createdAt', 'updatedAt', 'createdByUid', 'teamEmails',
           'inventoryItemId', 'orderQuantity', 'stockDeducted', 'items'
         ])
@@ -103,9 +108,13 @@ service cloud.firestore {
         && data.platform is string && data.platform in ['', 'TikTok', 'Instagram', 'WhatsApp']
         && data.socialContact is string && data.socialContact.size() <= 120
         && data.productName is string && data.productName.size() <= 160
+        && (!('part' in data) || (data.part is string && data.part.size() <= 80))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
         && isValidBoundedStringList(data.photos, 3, 2048)
         && isValidBoundedStringList(data.photoPaths, 3, 512)
         && data.size is string && data.size.size() <= 60
+        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 60))
         && data.color is string && data.color.size() <= 60
         && data.notes is string && data.notes.size() <= 1000
         && data.deliveryArea is string && data.deliveryArea.size() <= 60
@@ -116,6 +125,7 @@ service cloud.firestore {
         && isValidAmountField(data.paidAmount)
         && isValidAmountField(data.remainingAmount)
         && data.status is string && data.status in ['NEW', 'CONFIRMED', 'PROCESSING', 'READY', 'SHIPPED', 'COMPLETED', 'CANCELLED', 'RETURNED']
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 10 && data.dueDate.matches('^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
         && (!('inventoryItemId' in data) || (data.inventoryItemId is string && data.inventoryItemId.size() <= 128))
         && (!('orderQuantity' in data) || (data.orderQuantity is number && data.orderQuantity >= 1 && data.orderQuantity <= 10000))
         && (!('stockDeducted' in data) || data.stockDeducted is bool)
@@ -137,14 +147,18 @@ service cloud.firestore {
           'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
         ])
         && data.keys().hasOnly([
-          'id', 'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
+          'id', 'pieceName', 'part', 'category', 'patchwork', 'color', 'size', 'ageGroup', 'quantity', 'lowStockThreshold',
           'unitPrice', 'photoUrl', 'photoPath', 'notes',
           'createdAt', 'updatedAt', 'createdByUid', 'teamEmails'
         ])
         && data.id is string && data.id == itemId && isValidId(data.id)
         && data.pieceName is string && data.pieceName.size() >= 1 && data.pieceName.size() <= 160
+        && (!('part' in data) || (data.part is string && data.part.size() <= 80))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('patchwork' in data) || (data.patchwork is string && data.patchwork.size() <= 80))
         && data.color is string && data.color.size() <= 60
         && data.size is string && data.size.size() <= 60
+        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 60))
         && data.quantity is number && data.quantity >= 0 && data.quantity <= 100000
         && data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 1000
         && data.unitPrice is string && data.unitPrice.size() <= 60
@@ -294,11 +308,13 @@ service cloud.firestore {
           // Action: Edit Order Details
           incoming().diff(existing()).affectedKeys().hasOnly([
             'customerName', 'phone', 'platform', 'socialContact', 'productName',
-            'photos', 'photoPaths', 'size', 'color', 'notes',
+            'part', 'category', 'patchwork', 'photos', 'photoPaths', 'size', 'ageGroup', 'color', 'notes',
             'productAmount', 'deliveryCharge', 'deliveryArea', 'paymentType',
-            'totalAmount', 'paidAmount', 'remainingAmount', 'status',
+            'totalAmount', 'paidAmount', 'remainingAmount', 'status', 'dueDate',
             'inventoryItemId', 'orderQuantity', 'stockDeducted', 'items', 'updatedAt'
           ]) ||
+          // Action: Quick Ready-By Date Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['dueDate', 'updatedAt']) ||
           // Action: Quick Status Update (and automated stock sync across single/multi-piece items)
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockDeducted', 'items', 'updatedAt']) ||
           // Action: Quick Status Update (single-item stock sync)
@@ -342,7 +358,7 @@ service cloud.firestore {
         && (
           // Action: Edit Inventory Item Details
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'pieceName', 'color', 'size', 'quantity', 'lowStockThreshold',
+            'pieceName', 'part', 'category', 'patchwork', 'color', 'size', 'ageGroup', 'quantity', 'lowStockThreshold',
             'unitPrice', 'photoUrl', 'photoPath', 'notes', 'updatedAt'
           ]) ||
           // Action: Quick Stock Adjustment (manual +/- or automated order sync)

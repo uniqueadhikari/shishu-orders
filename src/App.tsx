@@ -49,6 +49,11 @@ function AppShell() {
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [ordersInitialStatus, setOrdersInitialStatus] = useState<OrderStatus | 'ALL'>('ALL');
+  const [ordersInitialQueueOnly, setOrdersInitialQueueOnly] = useState(false);
+  const [inventoryInitialTab, setInventoryInitialTab] = useState<'pieces' | 'fabrics'>('pieces');
+  const [inventoryInitialStockFilter, setInventoryInitialStockFilter] = useState<
+    'ALL' | 'ok' | 'low' | 'out'
+  >('ALL');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [preselectedStockItem, setPreselectedStockItem] = useState<InventoryItem | null>(null);
@@ -236,6 +241,9 @@ function AppShell() {
     setPreselectedStockItem(null);
     setQuickExpenseOpen(false);
     setOrdersInitialStatus('ALL');
+    setOrdersInitialQueueOnly(false);
+    setInventoryInitialTab('pieces');
+    setInventoryInitialStockFilter('ALL');
     setActiveView('dashboard');
   }
 
@@ -244,7 +252,33 @@ function AppShell() {
     setEditingOrder(null);
     setPreselectedStockItem(null);
     setOrdersInitialStatus(statusFilter);
+    setOrdersInitialQueueOnly(false);
+    if (view === 'inventory') {
+      setInventoryInitialTab('pieces');
+      setInventoryInitialStockFilter('ALL');
+    }
     setActiveView(view);
+  }
+
+  function handleOpenStitchingQueue() {
+    setSelectedOrderId(null);
+    setEditingOrder(null);
+    setPreselectedStockItem(null);
+    setOrdersInitialStatus('ALL');
+    setOrdersInitialQueueOnly(true);
+    setActiveView('orders');
+  }
+
+  function handleOpenInventory(
+    tab: 'pieces' | 'fabrics' = 'pieces',
+    stockFilter: 'ALL' | 'ok' | 'low' | 'out' = 'ALL'
+  ) {
+    setSelectedOrderId(null);
+    setEditingOrder(null);
+    setPreselectedStockItem(null);
+    setInventoryInitialTab(tab);
+    setInventoryInitialStockFilter(stockFilter);
+    setActiveView('inventory');
   }
 
   function handleOpenNewOrder(stockItem?: InventoryItem) {
@@ -323,7 +357,7 @@ function AppShell() {
           settings={settings}
           onClose={() => setSelectedOrderId(null)}
           onEdit={(order) => setEditingOrder(order)}
-          onOpenInventory={() => handleNavigate('inventory')}
+          onOpenInventory={() => handleOpenInventory('pieces', 'ALL')}
           onDeleted={(stockRestored, deletedOrderNumber) => {
             const num = deletedOrderNumber || selectedOrder.orderNumber;
             setSelectedOrderId(null);
@@ -352,6 +386,7 @@ function AppShell() {
             setPreselectedStockItem(null);
             if (created) {
               setOrdersInitialStatus('ALL');
+              setOrdersInitialQueueOnly(false);
               setActiveView('orders');
               setSelectedOrderId(created.id);
               const stockUpdatesCount =
@@ -389,9 +424,12 @@ function AppShell() {
           fabricsLoading={fabricsLoading}
           settings={settings}
           user={user}
+          initialTab={inventoryInitialTab}
+          initialStockFilter={inventoryInitialStockFilter}
           onCreateOrderFromStock={(item) => handleOpenNewOrder(item)}
           onSelectOrder={(order) => {
             setOrdersInitialStatus('ALL');
+            setOrdersInitialQueueOnly(false);
             setActiveView('orders');
             setSelectedOrderId(order.id);
           }}
@@ -403,6 +441,7 @@ function AppShell() {
           loading={ordersLoading}
           settings={settings}
           initialStatusFilter={ordersInitialStatus}
+          initialQueueOnly={ordersInitialQueueOnly}
           onNewOrder={() => handleOpenNewOrder()}
           onSelectOrder={(order) => setSelectedOrderId(order.id)}
           onNotify={(msg) => addToast(msg)}
@@ -418,6 +457,7 @@ function AppShell() {
           user={user}
           onSelectOrder={(order) => {
             setOrdersInitialStatus('ALL');
+            setOrdersInitialQueueOnly(false);
             setActiveView('orders');
             setSelectedOrderId(order.id);
           }}
@@ -448,7 +488,8 @@ function AppShell() {
           onViewAllOrders={(statusFilter) =>
             handleNavigate('orders', statusFilter ?? 'ALL')
           }
-          onOpenInventory={() => handleNavigate('inventory')}
+          onOpenStitchingQueue={handleOpenStitchingQueue}
+          onOpenInventory={handleOpenInventory}
           onOpenCashFlow={() => handleNavigate('cashflow')}
           onQuickLogExpense={() => setQuickExpenseOpen(true)}
           onNotify={(msg) => addToast(msg)}
