@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  Clock,
   Layers,
   Package,
   Plus,
@@ -19,14 +18,8 @@ import {
   getFabricStockState,
   roundFabricMeters,
 } from '../services/fabrics';
+import { adjustInventoryQuantity, getStockState } from '../services/inventory';
 import {
-  adjustInventoryQuantity,
-  getCombinedInventorySizeLabel,
-  getStockState,
-} from '../services/inventory';
-import {
-  getOrderEffectivePart,
-  getOrderEffectiveSizeAge,
   getOrderLineItems,
   markOrderPaidAndComplete,
   updateOrderStatus,
@@ -39,13 +32,7 @@ import type {
   OrderStatus,
   StoreSettings,
 } from '../types/order';
-import {
-  formatDueDateLabel,
-  formatShortDate,
-  getDueDateUrgency,
-  isActiveStitchingStatus,
-  isTodayDate,
-} from '../utils/date';
+import { formatShortDate, isTodayDate } from '../utils/date';
 import { formatAmountDisplay, formatCurrency, parseAmountNumber } from '../utils/payment';
 import { OrderPhoto } from './OrderPhoto';
 import { StatusBadge } from './StatusBadge';
@@ -61,11 +48,7 @@ interface DashboardPageProps {
   onOrderFromStock?: (item: InventoryItem) => void;
   onSelectOrder: (order: Order) => void;
   onViewAllOrders: (statusFilter?: OrderStatus) => void;
-  onOpenStitchingQueue?: () => void;
-  onOpenInventory: (
-    tab?: 'pieces' | 'fabrics',
-    stockFilter?: 'ALL' | 'ok' | 'low' | 'out'
-  ) => void;
+  onOpenInventory: () => void;
   onOpenCashFlow?: () => void;
   onQuickLogExpense?: () => void;
   onNotify?: (text: string) => void;
@@ -82,7 +65,6 @@ export function DashboardPage({
   onOrderFromStock,
   onSelectOrder,
   onViewAllOrders,
-  onOpenStitchingQueue,
   onOpenInventory,
   onOpenCashFlow,
   onQuickLogExpense,
@@ -190,41 +172,6 @@ export function DashboardPage({
     const today = new Date();
     return computeCashFlowSummary(orders, cashFlowEntries, today, today);
   }, [orders, cashFlowEntries]);
-
-  const stitchingQueueSummary = useMemo(() => {
-    const active = orders.filter((o) => isActiveStitchingStatus(o.status));
-    let overdueCount = 0;
-    let dueTodayCount = 0;
-    for (const o of active) {
-      const urgency = getDueDateUrgency(o.dueDate, o.status);
-      if (urgency === 'overdue') overdueCount += 1;
-      else if (urgency === 'today') dueTodayCount += 1;
-    }
-    const urgencyRank: Record<'overdue' | 'today' | 'upcoming' | 'none', number> = {
-      overdue: 0,
-      today: 1,
-      upcoming: 2,
-      none: 3,
-    };
-    const prioritized = [...active]
-      .sort((a, b) => {
-        const ua = getDueDateUrgency(a.dueDate, a.status);
-        const ub = getDueDateUrgency(b.dueDate, b.status);
-        if (urgencyRank[ua] !== urgencyRank[ub]) return urgencyRank[ua] - urgencyRank[ub];
-        if (ua !== 'none' && ub !== 'none' && a.dueDate !== b.dueDate) {
-          return a.dueDate.localeCompare(b.dueDate);
-        }
-        return a.createdAt.getTime() - b.createdAt.getTime();
-      })
-      .slice(0, 5);
-
-    return {
-      totalActive: active.length,
-      overdueCount,
-      dueTodayCount,
-      items: prioritized,
-    };
-  }, [orders]);
 
   const recentOrders = useMemo(() => orders.slice(0, 8), [orders]);
 
@@ -554,7 +501,7 @@ export function DashboardPage({
             </div>
             <button
               type="button"
-              onClick={() => onOpenInventory('pieces', 'ALL')}
+              onClick={onOpenInventory}
               className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
             >
               <span>Manage</span>
@@ -569,7 +516,7 @@ export function DashboardPage({
               </p>
               <button
                 type="button"
-                onClick={() => onOpenInventory('pieces', 'ALL')}
+                onClick={onOpenInventory}
                 className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Open Stock
@@ -599,14 +546,8 @@ export function DashboardPage({
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-[#121211] truncate">
-                          {[
-                            item.pieceName,
-                            item.patchwork,
-                            item.color,
-                            getCombinedInventorySizeLabel(item),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                          {item.pieceName}
+                          {item.color ? ` · ${item.color}` : ''}
                         </p>
                         <p
                           className={`text-xs inline-flex items-center gap-1 ${
@@ -658,7 +599,7 @@ export function DashboardPage({
             </div>
             <button
               type="button"
-              onClick={() => onOpenInventory('fabrics', 'ALL')}
+              onClick={onOpenInventory}
               className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
             >
               <span>Manage</span>
@@ -673,7 +614,7 @@ export function DashboardPage({
               </p>
               <button
                 type="button"
-                onClick={() => onOpenInventory('fabrics', 'ALL')}
+                onClick={onOpenInventory}
                 className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] hover:bg-[#EFECE5] text-xs font-medium text-[#121211] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Open Fabrics
@@ -739,121 +680,6 @@ export function DashboardPage({
         </section>
       </div>
 
-      {/* Stitching Queue / Due Soon */}
-      {orders.length > 0 && (
-        <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#ECE9E2] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Clock className="w-4 h-4 text-[#5C5852] shrink-0" />
-              <h2 className="text-base font-semibold text-[#121211] truncate">
-                Stitching Queue · Due Soon
-              </h2>
-              <span className="text-xs text-[#8C877E] tabular-nums shrink-0">
-                · {stitchingQueueSummary.totalActive} active
-                {stitchingQueueSummary.overdueCount > 0 && (
-                  <span className="text-rose-700 font-semibold">
-                    {' '}
-                    · {stitchingQueueSummary.overdueCount} overdue
-                  </span>
-                )}
-                {stitchingQueueSummary.dueTodayCount > 0 && (
-                  <span className="text-amber-800 font-semibold">
-                    {' '}
-                    · {stitchingQueueSummary.dueTodayCount} due today
-                  </span>
-                )}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                onOpenStitchingQueue ? onOpenStitchingQueue() : onViewAllOrders()
-              }
-              className="min-h-[38px] px-2.5 text-xs sm:text-sm font-medium text-[#5C5852] hover:text-[#121211] inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
-            >
-              <span>Open Queue</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {stitchingQueueSummary.items.length === 0 ? (
-            <div className="px-5 py-5 text-sm text-emerald-900">
-              No active orders waiting to be stitched or dispatched.
-            </div>
-          ) : (
-            <div className="divide-y divide-[#ECE9E2]">
-              {stitchingQueueSummary.items.map((order) => {
-                const effPart = getOrderEffectivePart(order);
-                const sizeText = getOrderEffectiveSizeAge(order);
-                const dueUrgency = getDueDateUrgency(order.dueDate, order.status);
-                const dueLabel = formatDueDateLabel(order.dueDate);
-                return (
-                  <div
-                    key={order.id}
-                    onClick={() => onSelectOrder(order)}
-                    className="px-4 sm:px-5 py-3 hover:bg-[#FAF9F5] transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#121211] truncate">
-                        <span className="font-mono text-xs font-semibold tabular-nums">
-                          {order.orderNumber}
-                        </span>
-                        <span className="text-[#8C877E]"> · </span>
-                        <span>{order.customerName || 'Unnamed customer'}</span>
-                      </p>
-                      <p className="text-xs text-[#5C5852] truncate mt-0.5">
-                        {[
-                          order.productName || effPart || 'Untitled piece',
-                          effPart &&
-                          order.productName &&
-                          effPart.toLowerCase() !== order.productName.toLowerCase()
-                            ? effPart
-                            : '',
-                          order.patchwork,
-                          sizeText,
-                          order.color,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span
-                        className={`text-xs font-medium tabular-nums ${
-                          dueUrgency === 'overdue'
-                            ? 'text-rose-700 font-semibold'
-                            : dueUrgency === 'today'
-                              ? 'text-amber-800 font-semibold'
-                              : dueLabel
-                                ? 'text-[#5C5852]'
-                                : 'text-[#8C877E]'
-                        }`}
-                      >
-                        {dueLabel
-                          ? dueUrgency === 'overdue'
-                            ? `Overdue · ${dueLabel}`
-                            : dueUrgency === 'today'
-                              ? 'Due Today'
-                              : `Due ${dueLabel}`
-                          : 'No due date'}
-                      </span>
-                      <StatusBadge
-                        status={order.status}
-                        compact
-                        disabled={updatingId === order.id}
-                        onChange={(next) => handleQuickStatus(order.orderNumber, order.id, next)}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Recent Orders */}
       <section className="bg-white border border-[#E6E2D8] rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#ECE9E2] flex items-center justify-between gap-4">
@@ -909,28 +735,11 @@ export function DashboardPage({
                 order.status !== 'RETURNED' &&
                 parseAmountNumber(order.remainingAmount) > 0;
 
-              const effPart = getOrderEffectivePart(order);
-              const sizeDisplay = getOrderEffectiveSizeAge(order);
-              const dueUrgency = getDueDateUrgency(order.dueDate, order.status);
-              const dueLabel = formatDueDateLabel(order.dueDate);
               const subtitleParts = [
-                order.productName || effPart || 'Untitled piece',
-                effPart &&
-                order.productName &&
-                effPart.toLowerCase() !== order.productName.toLowerCase()
-                  ? effPart
-                  : '',
-                order.patchwork,
+                order.productName || 'Untitled piece',
                 totalQty > 1 ? `${totalQty} pcs` : '',
-                sizeDisplay,
+                order.size ? `Size ${order.size}` : '',
                 order.color || '',
-                dueLabel
-                  ? dueUrgency === 'overdue'
-                    ? `Overdue (${dueLabel})`
-                    : dueUrgency === 'today'
-                      ? 'Due Today'
-                      : `Due ${dueLabel}`
-                  : '',
               ].filter(Boolean);
 
               return (

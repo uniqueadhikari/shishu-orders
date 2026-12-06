@@ -16,13 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getUserFriendlyError } from '../firebase/errors';
 import {
-  INVENTORY_PART_PRESETS,
-  INVENTORY_PATCHWORK_PRESETS,
-  INVENTORY_SIZE_AGE_PRESETS,
   createInventoryItem,
-  getCombinedInventorySizeLabel,
-  getEffectiveInventoryPart,
-  getEffectiveInventorySize,
   getStockState,
   validateInventoryForm,
 } from '../services/inventory';
@@ -50,17 +44,8 @@ import type {
   OrderStatus,
   StoreSettings,
 } from '../types/order';
-import { addDaysToTodayKey, formatDueDateLabel, formatShortDate } from '../utils/date';
-import {
-  ORDER_STATUSES,
-  PATCHWORK_PRESETS,
-  QUICK_SIZE_AGE_OPTIONS,
-  STUDIO_COLORS,
-  STUDIO_PARTS,
-  formatAmountDisplay,
-  getEffectivePartLabel,
-  sortSizeLabels,
-} from '../utils/payment';
+import { formatShortDate } from '../utils/date';
+import { ORDER_STATUSES, formatAmountDisplay } from '../utils/payment';
 import { OrderPhoto } from './OrderPhoto';
 import { type CatalogPhotoOption, type PhotoItem, PhotoUploader } from './PhotoUploader';
 
@@ -101,12 +86,8 @@ function emptyDraftRow(): DraftLineItem {
     rowId: makeRowId(),
     inventoryItemId: '',
     productName: '',
-    part: '',
-    category: '',
-    patchwork: '',
     color: '',
     size: '',
-    ageGroup: '',
     quantity: 1,
     unitPrice: '',
     stockDeducted: false,
@@ -151,18 +132,13 @@ export function OrderForm({
       return [emptyDraftRow()];
     }
     if (seedItem) {
-      const seedPart = getEffectiveInventoryPart(seedItem);
       return [
         {
           rowId: makeRowId(),
           inventoryItemId: seedItem.id,
           productName: seedItem.pieceName,
-          part: seedPart,
-          category: seedPart,
-          patchwork: seedItem.patchwork,
           color: seedItem.color,
-          size: getEffectiveInventorySize(seedItem),
-          ageGroup: seedItem.ageGroup,
+          size: seedItem.size,
           quantity: 1,
           unitPrice: seedItem.unitPrice,
           stockDeducted: false,
@@ -183,13 +159,8 @@ export function OrderForm({
     initialOrder ? String(initialOrder.remainingAmount ?? '') : ''
   );
   const [status, setStatus] = useState<OrderStatus>(initialOrder?.status ?? 'NEW');
-  const [dueDate, setDueDate] = useState(initialOrder?.dueDate ?? '');
 
   const [stockSearch, setStockSearch] = useState('');
-  const [stockPartFilter, setStockPartFilter] = useState('ALL');
-  const [stockPatchworkFilter, setStockPatchworkFilter] = useState('ALL');
-  const [stockColorFilter, setStockColorFilter] = useState('ALL');
-  const [stockSizeFilter, setStockSizeFilter] = useState('ALL');
   const [recentlyAddedStock, setRecentlyAddedStock] = useState<InventoryItem | null>(null);
   const autoFilledPriceRef = useRef<boolean>(mode === 'create' && !initialOrder);
   const itemsRef = useRef<DraftLineItem[]>(items);
@@ -200,11 +171,8 @@ export function OrderForm({
   const [quickStockTargetRowId, setQuickStockTargetRowId] = useState<string | null>(null);
   const [quickStockValues, setQuickStockValues] = useState<InventoryFormValues>({
     pieceName: '',
-    part: '',
-    patchwork: '',
     color: '',
     size: '',
-    ageGroup: '',
     quantity: '5',
     lowStockThreshold: '3',
     unitPrice: '',
@@ -449,92 +417,7 @@ export function OrderForm({
 
   const isOverStock = stockConflicts.length > 0;
 
-  const stockPartOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of allInventory) {
-      const eff = getEffectiveInventoryPart(item);
-      if (eff) map.set(eff.toLowerCase(), eff);
-    }
-    const presetOrder = new Map<string, number>(
-      INVENTORY_PART_PRESETS.map((p, i) => [p.toLowerCase(), i])
-    );
-    return Array.from(map.entries())
-      .sort((a, b) => {
-        const idxA = presetOrder.get(a[0]);
-        const idxB = presetOrder.get(b[0]);
-        if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
-        if (idxA !== undefined) return -1;
-        if (idxB !== undefined) return 1;
-        return a[1].localeCompare(b[1]);
-      })
-      .map((entry) => entry[1]);
-  }, [allInventory]);
-
-  useEffect(() => {
-    if (stockPartFilter !== 'ALL' && !stockPartOptions.includes(stockPartFilter)) {
-      setStockPartFilter('ALL');
-    }
-  }, [stockPartFilter, stockPartOptions]);
-
-  const inventoryInSelectedPart = useMemo(() => {
-    if (stockPartFilter === 'ALL') return allInventory;
-    const targetLower = stockPartFilter.toLowerCase();
-    return allInventory.filter(
-      (item) => getEffectiveInventoryPart(item).toLowerCase() === targetLower
-    );
-  }, [allInventory, stockPartFilter]);
-
-  const stockPatchworkOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of inventoryInSelectedPart) {
-      if (item.patchwork.trim()) set.add(item.patchwork.trim());
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [inventoryInSelectedPart]);
-
-  const stockColorOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of inventoryInSelectedPart) {
-      if (item.color.trim()) set.add(item.color.trim());
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [inventoryInSelectedPart]);
-
-  const stockSizeOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of inventoryInSelectedPart) {
-      const sz = getEffectiveInventorySize(item);
-      if (sz) map.set(sz.toLowerCase(), sz);
-    }
-    return sortSizeLabels(Array.from(map.values()));
-  }, [inventoryInSelectedPart]);
-
-  useEffect(() => {
-    if (stockPatchworkFilter !== 'ALL' && !stockPatchworkOptions.includes(stockPatchworkFilter)) {
-      setStockPatchworkFilter('ALL');
-    }
-  }, [stockPatchworkFilter, stockPatchworkOptions]);
-
-  useEffect(() => {
-    if (stockColorFilter !== 'ALL' && !stockColorOptions.includes(stockColorFilter)) {
-      setStockColorFilter('ALL');
-    }
-  }, [stockColorFilter, stockColorOptions]);
-
-  useEffect(() => {
-    if (stockSizeFilter !== 'ALL' && !stockSizeOptions.includes(stockSizeFilter)) {
-      setStockSizeFilter('ALL');
-    }
-  }, [stockSizeFilter, stockSizeOptions]);
-
-  const hasExplicitStockFilters =
-    stockPartFilter !== 'ALL' ||
-    stockPatchworkFilter !== 'ALL' ||
-    stockColorFilter !== 'ALL' ||
-    stockSizeFilter !== 'ALL' ||
-    stockSearch.trim().length > 0;
-
-  // Live stock suggestions: filtered by part/patchwork/color/size-age/search OR typed text on unlinked row
+  // Live stock suggestions: filtered by stockSearch OR typed text on unlinked row
   const activeTypedRow = useMemo(
     () => items.find((r) => !r.inventoryItemId && (r.productName.trim() || r.color.trim())) ?? null,
     [items]
@@ -545,37 +428,15 @@ export function OrderForm({
     const pieceQuery = activeTypedRow?.productName.trim().toLowerCase() ?? '';
     const colorQuery = activeTypedRow?.color.trim().toLowerCase() ?? '';
 
-    const list = inventoryInSelectedPart.filter((item) => {
-      if (
-        stockPatchworkFilter !== 'ALL' &&
-        item.patchwork.trim().toLowerCase() !== stockPatchworkFilter.toLowerCase()
-      ) {
-        return false;
-      }
-      if (
-        stockColorFilter !== 'ALL' &&
-        item.color.trim().toLowerCase() !== stockColorFilter.toLowerCase()
-      ) {
-        return false;
-      }
-      if (
-        stockSizeFilter !== 'ALL' &&
-        getEffectiveInventorySize(item).toLowerCase() !== stockSizeFilter.toLowerCase()
-      ) {
-        return false;
-      }
+    const list = allInventory.filter((item) => {
       if (manualQuery) {
-        const effPart = getEffectiveInventoryPart(item);
-        const effSize = getCombinedInventorySizeLabel(item);
         return (
           item.pieceName.toLowerCase().includes(manualQuery) ||
-          effPart.toLowerCase().includes(manualQuery) ||
-          item.patchwork.toLowerCase().includes(manualQuery) ||
           item.color.toLowerCase().includes(manualQuery) ||
-          effSize.toLowerCase().includes(manualQuery)
+          item.size.toLowerCase().includes(manualQuery)
         );
       }
-      if (!hasExplicitStockFilters && (pieceQuery || colorQuery)) {
+      if (pieceQuery || colorQuery) {
         const pieceMatch = !pieceQuery || item.pieceName.toLowerCase().includes(pieceQuery);
         const colorMatch = !colorQuery || item.color.toLowerCase().includes(colorQuery);
         return pieceMatch && colorMatch;
@@ -588,7 +449,7 @@ export function OrderForm({
       return b.updatedAt.getTime() - a.updatedAt.getTime();
     });
 
-    if (sorted.length === 0 && !hasExplicitStockFilters && allInventory.length > 0) {
+    if (sorted.length === 0 && !manualQuery && allInventory.length > 0) {
       return [...allInventory].sort((a, b) => {
         if ((a.quantity > 0) !== (b.quantity > 0)) return a.quantity > 0 ? -1 : 1;
         return b.updatedAt.getTime() - a.updatedAt.getTime();
@@ -596,16 +457,7 @@ export function OrderForm({
     }
 
     return sorted;
-  }, [
-    allInventory,
-    inventoryInSelectedPart,
-    stockSearch,
-    stockPatchworkFilter,
-    stockColorFilter,
-    stockSizeFilter,
-    hasExplicitStockFilters,
-    activeTypedRow,
-  ]);
+  }, [allInventory, stockSearch, activeTypedRow]);
 
   const hasCompressingPhotos = photoItems.some((p) => p.compressing);
 
@@ -691,8 +543,6 @@ export function OrderForm({
 
     setError(null);
     attachStockPhotoIfSpace(stockItem);
-    const effPart = getEffectiveInventoryPart(stockItem);
-    const effSize = getEffectiveInventorySize(stockItem);
 
     applyItemsAndMaybeSyncTotal((prev) => {
       if (targetRowId) {
@@ -702,12 +552,8 @@ export function OrderForm({
                 ...row,
                 inventoryItemId: stockItem.id,
                 productName: stockItem.pieceName,
-                part: effPart || row.part,
-                category: effPart || row.category,
-                patchwork: stockItem.patchwork || row.patchwork,
                 color: stockItem.color,
-                size: effSize || row.size,
-                ageGroup: stockItem.ageGroup,
+                size: stockItem.size || row.size,
                 unitPrice: stockItem.unitPrice || row.unitPrice,
               }
             : row
@@ -727,8 +573,6 @@ export function OrderForm({
         (r) =>
           !r.inventoryItemId &&
           !r.productName.trim() &&
-          !getEffectivePartLabel(r.part, r.category) &&
-          !(r.patchwork ?? '').trim() &&
           !r.color.trim() &&
           !r.size.trim() &&
           !r.unitPrice.trim()
@@ -740,12 +584,8 @@ export function OrderForm({
                 ...row,
                 inventoryItemId: stockItem.id,
                 productName: stockItem.pieceName,
-                part: effPart,
-                category: effPart,
-                patchwork: stockItem.patchwork,
                 color: stockItem.color,
-                size: effSize,
-                ageGroup: stockItem.ageGroup,
+                size: stockItem.size,
                 unitPrice: stockItem.unitPrice,
               }
             : row
@@ -760,12 +600,8 @@ export function OrderForm({
           rowId: makeRowId(),
           inventoryItemId: stockItem.id,
           productName: stockItem.pieceName,
-          part: effPart,
-          category: effPart,
-          patchwork: stockItem.patchwork,
           color: stockItem.color,
-          size: effSize,
-          ageGroup: stockItem.ageGroup,
+          size: stockItem.size,
           quantity: 1,
           unitPrice: stockItem.unitPrice,
           stockDeducted: false,
@@ -807,13 +643,8 @@ export function OrderForm({
     setQuickStockTargetRowId(row?.rowId ?? null);
     setQuickStockValues({
       pieceName: row?.productName.trim() ?? '',
-      part:
-        getEffectivePartLabel(row?.part, row?.category) ||
-        (stockPartFilter !== 'ALL' ? stockPartFilter : ''),
-      patchwork: row?.patchwork?.trim() ?? '',
       color: row?.color.trim() ?? '',
       size: row?.size.trim() ?? '',
-      ageGroup: '',
       quantity: String(Math.max(1, row?.quantity ?? 1)),
       lowStockThreshold: '3',
       unitPrice: row?.unitPrice.trim() || totalAmount.trim(),
@@ -985,7 +816,6 @@ export function OrderForm({
       paidAmount,
       remainingAmount,
       status,
-      dueDate,
       items: items.map(({ rowId: _rowId, ...rest }) => rest),
     };
 
@@ -1275,123 +1105,24 @@ export function OrderForm({
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#121211]">
                 <Package className="w-3.5 h-3.5 text-[#5C5852]" />
                 <span>
-                  In Stock Suggestions ({inventoryInSelectedPart.filter((i) => i.quantity > 0).length} ready) ·
+                  In Stock Suggestions ({allInventory.filter((i) => i.quantity > 0).length} ready) ·
                   Tap to add
                 </span>
               </span>
 
-              <div className="flex items-center gap-2">
-                {hasExplicitStockFilters && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStockSearch('');
-                      setStockPartFilter('ALL');
-                      setStockPatchworkFilter('ALL');
-                      setStockColorFilter('ALL');
-                      setStockSizeFilter('ALL');
-                    }}
-                    className="text-[11px] font-medium text-[#5C5852] hover:text-[#121211] underline underline-offset-2 cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-
-                {allInventory.length > 0 && (
-                  <div className="relative sm:w-52">
-                    <Search className="w-3.5 h-3.5 text-[#8C877E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={stockSearch}
-                      onChange={(e) => setStockSearch(e.target.value)}
-                      placeholder="Search stock..."
-                      className="w-full min-h-[34px] pl-8 pr-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white text-xs focus:border-[#121211] focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {allInventory.length > 0 && (
-              <div className="space-y-2">
-                {stockPartOptions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setStockPartFilter('ALL')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                        stockPartFilter === 'ALL'
-                          ? 'bg-[#121211] text-[#F7F5F0] border-[#121211]'
-                          : 'bg-white text-[#5C5852] border-[#E6E2D8] hover:text-[#121211]'
-                      }`}
-                    >
-                      All Parts
-                    </button>
-                    {stockPartOptions.map((part) => {
-                      const active = stockPartFilter === part;
-                      return (
-                        <button
-                          key={part}
-                          type="button"
-                          onClick={() => setStockPartFilter(active ? 'ALL' : part)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#121211] text-[#F7F5F0] border-[#121211]'
-                              : 'bg-white text-[#5C5852] border-[#E6E2D8] hover:text-[#121211]'
-                          }`}
-                        >
-                          {part}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={stockPatchworkFilter}
-                    onChange={(e) => setStockPatchworkFilter(e.target.value)}
-                    aria-label="Filter stock suggestions by patchwork"
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white text-xs focus:border-[#121211] focus:outline-none"
-                  >
-                    <option value="ALL">All patchwork</option>
-                    {stockPatchworkOptions.map((pw) => (
-                      <option key={pw} value={pw}>
-                        {pw}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={stockColorFilter}
-                    onChange={(e) => setStockColorFilter(e.target.value)}
-                    aria-label="Filter stock suggestions by color"
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white text-xs focus:border-[#121211] focus:outline-none"
-                  >
-                    <option value="ALL">All colors</option>
-                    {stockColorOptions.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={stockSizeFilter}
-                    onChange={(e) => setStockSizeFilter(e.target.value)}
-                    aria-label="Filter stock suggestions by size or age"
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white text-xs focus:border-[#121211] focus:outline-none"
-                  >
-                    <option value="ALL">All sizes / ages</option>
-                    {stockSizeOptions.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
+              {allInventory.length > 3 && (
+                <div className="relative sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-[#8C877E] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={stockSearch}
+                    onChange={(e) => setStockSearch(e.target.value)}
+                    placeholder="Filter stock..."
+                    className="w-full min-h-[34px] pl-8 pr-2.5 py-1 rounded-lg border border-[#DDD8CE] bg-white text-xs focus:border-[#121211] focus:outline-none"
+                  />
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {allInventory.length === 0 ? (
               <div className="py-3 text-center space-y-2">
@@ -1410,7 +1141,7 @@ export function OrderForm({
               </div>
             ) : suggestedStock.length === 0 ? (
               <p className="text-xs text-[#8C877E] py-2 text-center">
-                No stock pieces match the current filters.
+                No stock pieces match &ldquo;{stockSearch}&rdquo;.
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
@@ -1418,7 +1149,6 @@ export function OrderForm({
                   const qtyInOrder = requestedByStockId.get(item.id) ?? 0;
                   const state = getStockState(item);
                   const out = item.quantity <= 0 && qtyInOrder === 0;
-                  const effPart = getEffectiveInventoryPart(item);
                   return (
                     <button
                       key={item.id}
@@ -1445,10 +1175,8 @@ export function OrderForm({
                         </p>
                         <p className="text-[11px] text-[#5C5852] truncate">
                           {[
-                            effPart,
-                            item.patchwork,
                             item.color,
-                            getCombinedInventorySizeLabel(item),
+                            item.size ? `Size ${item.size}` : '',
                             item.unitPrice
                               ? formatAmountDisplay(item.unitPrice, settings.currency)
                               : '',
@@ -1610,7 +1338,7 @@ export function OrderForm({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-5">
                       <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
                         Piece / product name
                       </label>
@@ -1621,79 +1349,40 @@ export function OrderForm({
                         onChange={(e) =>
                           handleUpdateRow(row.rowId, { productName: e.target.value })
                         }
-                        placeholder="e.g. Cream Cholo Bhoto Set"
+                        placeholder="e.g. Draped Linen Set"
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
+                        Size
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={row.size}
+                        onChange={(e) => handleUpdateRow(row.rowId, { size: e.target.value })}
+                        placeholder="e.g. M"
                         className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
                       />
                     </div>
 
                     <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
-                        Part
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        list="orderPartPresets"
-                        value={getEffectivePartLabel(row.part, row.category)}
-                        onChange={(e) =>
-                          handleUpdateRow(row.rowId, {
-                            part: e.target.value,
-                            category: e.target.value,
-                          })
-                        }
-                        placeholder="e.g. Bhoto, Suruwal"
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
-                        Patchwork / Design
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        list="orderPatchworkPresets"
-                        value={row.patchwork ?? ''}
-                        onChange={(e) =>
-                          handleUpdateRow(row.rowId, { patchwork: e.target.value })
-                        }
-                        placeholder="e.g. Floral Patchwork"
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-4">
                       <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
                         Color
                       </label>
                       <input
                         type="text"
                         maxLength={60}
-                        list="orderColorPresets"
                         value={row.color}
                         onChange={(e) => handleUpdateRow(row.rowId, { color: e.target.value })}
-                        placeholder="e.g. Cream"
+                        placeholder="e.g. Ivory"
                         className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
                       />
                     </div>
 
-                    <div className="sm:col-span-4">
-                      <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
-                        Size / Age
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={60}
-                        list="orderSizePresets"
-                        value={row.size}
-                        onChange={(e) => handleUpdateRow(row.rowId, { size: e.target.value })}
-                        placeholder="e.g. 6-12M, 1.5 Year, M"
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-2">
                       <label className="block text-[11px] font-medium text-[#5C5852] mb-1">
                         Unit price
                       </label>
@@ -1743,27 +1432,6 @@ export function OrderForm({
                 <span>Add Another Piece to This Order</span>
               </button>
             )}
-
-            <datalist id="orderPartPresets">
-              {STUDIO_PARTS.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-            <datalist id="orderPatchworkPresets">
-              {PATCHWORK_PRESETS.map((pw) => (
-                <option key={pw} value={pw} />
-              ))}
-            </datalist>
-            <datalist id="orderColorPresets">
-              {STUDIO_COLORS.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-            <datalist id="orderSizePresets">
-              {QUICK_SIZE_AGE_OPTIONS.map((sz) => (
-                <option key={sz} value={sz} />
-              ))}
-            </datalist>
           </div>
 
           <PhotoUploader
@@ -1870,80 +1538,25 @@ export function OrderForm({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#ECE9E2] grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label htmlFor="orderDueDate" className="block text-xs font-medium text-[#5C5852]">
-                  Ready-by / Stitching due date (optional)
-                </label>
-                {dueDate && (
-                  <button
-                    type="button"
-                    onClick={() => setDueDate('')}
-                    className="text-[11px] text-[#8C877E] hover:text-[#121211] cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <input
-                id="orderDueDate"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm font-mono tabular-nums"
-              />
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {[
-                  { label: 'Tomorrow', offset: 1 },
-                  { label: '+3 days', offset: 3 },
-                  { label: '+7 days', offset: 7 },
-                ].map((preset) => {
-                  const targetKey = addDaysToTodayKey(preset.offset);
-                  const active = dueDate === targetKey;
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => setDueDate(active ? '' : targetKey)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#121211] text-[#F7F5F0] border-[#121211]'
-                          : 'bg-[#FAF9F5] text-[#5C5852] border-[#E6E2D8] hover:text-[#121211]'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-                {dueDate && (
-                  <span className="text-[11px] text-[#5C5852] ml-1">
-                    Due {formatDueDateLabel(dueDate)}
-                  </span>
-                )}
-              </div>
+          {mode === 'edit' && (
+            <div className="pt-2">
+              <label htmlFor="orderStatus" className="block text-xs font-medium text-[#5C5852] mb-1.5">
+                Order status
+              </label>
+              <select
+                id="orderStatus"
+                value={status}
+                onChange={(e) => setStatus(e.target.value as OrderStatus)}
+                className="w-full sm:w-64 min-h-[46px] px-3.5 py-2.5 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm font-medium"
+              >
+                {ORDER_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
             </div>
-
-            {mode === 'edit' && (
-              <div>
-                <label htmlFor="orderStatus" className="block text-xs font-medium text-[#5C5852] mb-1.5">
-                  Order status
-                </label>
-                <select
-                  id="orderStatus"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as OrderStatus)}
-                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm font-medium"
-                >
-                  {ORDER_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+          )}
         </section>
 
         {/* Desktop Actions */}
@@ -2038,68 +1651,23 @@ export function OrderForm({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="qsPart" className="block text-xs font-medium text-[#5C5852] mb-1">
-                  Part / type
-                </label>
-                <input
-                  id="qsPart"
-                  type="text"
-                  maxLength={80}
-                  list="qsPartPresets"
-                  value={quickStockValues.part}
-                  onChange={(e) => setQuickStockValues((v) => ({ ...v, part: e.target.value }))}
-                  placeholder="e.g. Bhoto, Suruwal"
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
-                />
-                <datalist id="qsPartPresets">
-                  {INVENTORY_PART_PRESETS.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label htmlFor="qsPiece" className="block text-xs font-medium text-[#5C5852] mb-1">
-                  Piece name *
-                </label>
-                <input
-                  id="qsPiece"
-                  type="text"
-                  maxLength={160}
-                  required
-                  autoFocus
-                  value={quickStockValues.pieceName}
-                  onChange={(e) =>
-                    setQuickStockValues((v) => ({ ...v, pieceName: e.target.value }))
-                  }
-                  placeholder="e.g. Cream Bhoto"
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
-                />
-              </div>
-            </div>
-
             <div>
-              <label htmlFor="qsPatchwork" className="block text-xs font-medium text-[#5C5852] mb-1">
-                Patchwork / Design
+              <label htmlFor="qsPiece" className="block text-xs font-medium text-[#5C5852] mb-1">
+                Piece name *
               </label>
               <input
-                id="qsPatchwork"
+                id="qsPiece"
                 type="text"
-                maxLength={80}
-                list="qsPatchworkPresets"
-                value={quickStockValues.patchwork}
+                maxLength={160}
+                required
+                autoFocus
+                value={quickStockValues.pieceName}
                 onChange={(e) =>
-                  setQuickStockValues((v) => ({ ...v, patchwork: e.target.value }))
+                  setQuickStockValues((v) => ({ ...v, pieceName: e.target.value }))
                 }
-                placeholder="e.g. Floral Patchwork, Plain"
+                placeholder="e.g. Draped Linen Set"
                 className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
               />
-              <datalist id="qsPatchworkPresets">
-                {INVENTORY_PATCHWORK_PRESETS.map((pw) => (
-                  <option key={pw} value={pw} />
-                ))}
-              </datalist>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -2113,29 +1681,23 @@ export function OrderForm({
                   maxLength={60}
                   value={quickStockValues.color}
                   onChange={(e) => setQuickStockValues((v) => ({ ...v, color: e.target.value }))}
-                  placeholder="e.g. Cream"
+                  placeholder="e.g. Ivory"
                   className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
                 />
               </div>
               <div>
                 <label htmlFor="qsSize" className="block text-xs font-medium text-[#5C5852] mb-1">
-                  Size / Age
+                  Size
                 </label>
                 <input
                   id="qsSize"
                   type="text"
                   maxLength={60}
-                  list="qsSizePresets"
                   value={quickStockValues.size}
                   onChange={(e) => setQuickStockValues((v) => ({ ...v, size: e.target.value }))}
-                  placeholder="e.g. 6-12M, 1.5 Year, M"
+                  placeholder="e.g. Free Size"
                   className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#DDD8CE] bg-[#FAF9F5] focus:bg-white focus:border-[#121211] focus:outline-none text-sm"
                 />
-                <datalist id="qsSizePresets">
-                  {INVENTORY_SIZE_AGE_PRESETS.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
               </div>
             </div>
 

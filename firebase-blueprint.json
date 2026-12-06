@@ -56,33 +56,9 @@
           "type": "array",
           "description": "Corresponding storage or orderPhotos reference paths for cleanup on delete"
         },
-        "part": {
-          "type": "string",
-          "description": "Optional garment part summary (e.g. Cholo Bhoto Set, Bhoto, Suruwal)",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "category": {
-          "type": "string",
-          "description": "Optional legacy garment category summary",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "patchwork": {
-          "type": "string",
-          "description": "Optional patchwork or design summary",
-          "minLength": 0,
-          "maxLength": 80
-        },
         "size": {
           "type": "string",
-          "description": "Optional unified garment size or age entered as free text",
-          "minLength": 0,
-          "maxLength": 60
-        },
-        "ageGroup": {
-          "type": "string",
-          "description": "Optional legacy age group summary",
+          "description": "Optional garment size entered as free text",
           "minLength": 0,
           "maxLength": 60
         },
@@ -187,13 +163,6 @@
         "stockDeducted": {
           "type": "boolean",
           "description": "Whether inventory stock has been automatically deducted for this order"
-        },
-        "dueDate": {
-          "type": "string",
-          "description": "Optional ready-by / due date (YYYY-MM-DD or blank)",
-          "minLength": 0,
-          "maxLength": 10,
-          "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         },
         "items": {
           "type": "array",
@@ -387,24 +356,6 @@
           "minLength": 1,
           "maxLength": 160
         },
-        "part": {
-          "type": "string",
-          "description": "Optional garment part or type (e.g. Cholo Bhoto Set, Bhoto, Suruwal)",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "category": {
-          "type": "string",
-          "description": "Optional legacy garment category mirror",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "patchwork": {
-          "type": "string",
-          "description": "Optional patchwork or surface design description",
-          "minLength": 0,
-          "maxLength": 80
-        },
         "color": {
           "type": "string",
           "description": "Color variant",
@@ -414,12 +365,6 @@
         "size": {
           "type": "string",
           "description": "Optional garment size",
-          "minLength": 0,
-          "maxLength": 60
-        },
-        "ageGroup": {
-          "type": "string",
-          "description": "Optional age group range (e.g. 0-3M, 6-12M, 1-2Y)",
           "minLength": 0,
           "maxLength": 60
         },

@@ -23,12 +23,8 @@ export type OrderStatus =
 export interface InventoryItem {
   id: string;
   pieceName: string;
-  part: string;
-  category?: string;
-  patchwork: string;
   color: string;
   size: string;
-  ageGroup: string;
   quantity: number;
   lowStockThreshold: number;
   unitPrice: string;
@@ -43,11 +39,8 @@ export interface InventoryItem {
 
 export interface InventoryFormValues {
   pieceName: string;
-  part: string;
-  patchwork: string;
   color: string;
   size: string;
-  ageGroup: string;
   quantity: string;
   lowStockThreshold: string;
   unitPrice: string;
@@ -57,12 +50,8 @@ export interface InventoryFormValues {
 export interface OrderLineItem {
   inventoryItemId: string;
   productName: string;
-  part: string;
-  category?: string;
-  patchwork: string;
   color: string;
   size: string;
-  ageGroup?: string;
   quantity: number;
   unitPrice: string;
   stockDeducted: boolean;
@@ -76,13 +65,9 @@ export interface Order {
   platform: Platform;
   socialContact: string;
   productName: string;
-  part: string;
-  category?: string;
-  patchwork: string;
   photos: string[];
   photoPaths: string[];
   size: string;
-  ageGroup?: string;
   color: string;
   notes: string;
   productAmount: string | number;
@@ -93,7 +78,6 @@ export interface Order {
   paidAmount: string | number;
   remainingAmount: string | number;
   status: OrderStatus;
-  dueDate: string;
   inventoryItemId: string;
   orderQuantity: number;
   stockDeducted: boolean;
@@ -113,7 +97,6 @@ export interface OrderFormValues {
   paidAmount: string;
   remainingAmount: string;
   status: OrderStatus;
-  dueDate: string;
   items: OrderLineItem[];
 }
 
@@ -152,11 +135,8 @@ export interface OrderFilters {
   datePreset: DateRangePreset;
   customStart: string;
   customEnd: string;
-  part: string;
-  patchwork: string;
   size: string;
   color: string;
-  queueOnly: boolean;
 }
 
 export type FabricUnit = 'meters' | 'yards';
