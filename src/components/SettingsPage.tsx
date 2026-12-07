@@ -77,6 +77,40 @@ export function SettingsPage({
     !adminEmails.includes(normalizedUserEmail) &&
     adminInput.trim().toLowerCase() !== normalizedUserEmail;
 
+  async function persistAdminList(nextList: string[], actionLabel: string) {
+    setSaving(true);
+    setError(null);
+    setSavedBanner(false);
+    const insideNum = Number(insideValleyRate);
+    const outsideNum = Number(outsideValleyRate);
+    const otherNum = Number(otherRate);
+    try {
+      await saveStoreSettings(
+        {
+          brandName: brandName.trim() || settings.brandName,
+          currency: currency.trim() || settings.currency,
+          insideValleyRate:
+            Number.isFinite(insideNum) && insideNum >= 0 ? insideNum : settings.insideValleyRate,
+          outsideValleyRate:
+            Number.isFinite(outsideNum) && outsideNum >= 0 ? outsideNum : settings.outsideValleyRate,
+          otherRate: Number.isFinite(otherNum) && otherNum >= 0 ? otherNum : settings.otherRate,
+          partnerEmails: nextList,
+        },
+        user,
+        orders,
+        inventory,
+        fabrics,
+        cashFlowEntries
+      );
+      setSavedBanner(true);
+      onNotify?.(actionLabel);
+    } catch (err) {
+      setError(getUserFriendlyError(err, 'Could not update Admin List.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function handleAddAdminEmail() {
     setError(null);
     setSavedBanner(false);
@@ -102,14 +136,22 @@ export function SettingsPage({
       return;
     }
 
-    setAdminEmails((prev) => [...prev, candidate]);
+    const nextList = [...adminEmails, candidate];
+    setAdminEmails(nextList);
     setAdminInput('');
+    if (canManageSettings) {
+      void persistAdminList(nextList, `Added ${candidate} to Admin List`);
+    }
   }
 
   function handleRemoveAdminEmail(targetEmail: string) {
     setError(null);
     setSavedBanner(false);
-    setAdminEmails((prev) => prev.filter((email) => email !== targetEmail));
+    const nextList = adminEmails.filter((email) => email !== targetEmail);
+    setAdminEmails(nextList);
+    if (canManageSettings && targetEmail !== normalizedUserEmail) {
+      void persistAdminList(nextList, `Removed ${targetEmail} from Admin List`);
+    }
   }
 
   async function handleSave(e: React.FormEvent) {
